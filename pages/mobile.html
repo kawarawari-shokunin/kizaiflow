@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>KizaiFlow - スマホ</title>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 :root {
@@ -172,6 +173,49 @@ select {
 .cp-btn.active.arrive { background: #14532d; color: #fff; border-color: var(--ok); }
 .cp-dir { font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(255,255,255,0.1); }
 
+/* カメラオーバーレイ */
+#cameraOverlay {
+  display: none; position: fixed; inset: 0; z-index: 150;
+  background: #000; flex-direction: column;
+}
+#cameraOverlay.show { display: flex; }
+#cameraHeader {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 16px; height: 56px; background: rgba(0,0,0,0.8); flex-shrink: 0;
+}
+#cameraTitle { font-size: 16px; font-weight: bold; }
+#cameraClose {
+  font-size: 22px; padding: 12px; border: none; background: transparent;
+  color: var(--muted); cursor: pointer; min-width: 48px; min-height: 48px;
+}
+#cameraViewport { flex: 1; position: relative; overflow: hidden; }
+#qr-reader { width: 100%; height: 100%; }
+#qr-reader video { width: 100% !important; height: 100% !important; object-fit: cover; }
+/* html5-qrcode のデフォルトUIを非表示にする */
+#qr-reader__scan_region { border: none !important; }
+#qr-reader__dashboard { display: none !important; }
+.camera-aim {
+  position: absolute; inset: 0; pointer-events: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.aim-box {
+  width: min(70vw, 280px); height: min(70vw, 280px);
+  border: 3px solid rgba(59,130,246,0.8); border-radius: 16px;
+  box-shadow: 0 0 0 9999px rgba(0,0,0,0.5);
+}
+.aim-box::before, .aim-box::after {
+  content: ''; position: absolute; width: 24px; height: 24px;
+  border-color: var(--blue); border-style: solid;
+}
+#cameraResult {
+  flex-shrink: 0; padding: 14px 16px; font-size: 16px; font-weight: bold;
+  text-align: center; min-height: 52px; background: rgba(0,0,0,0.7);
+  color: var(--muted);
+}
+#cameraResult.ok   { color: var(--ok); }
+#cameraResult.ng   { color: var(--ng); }
+#cameraResult.warn { color: var(--warn); }
+
 /* inopダイアログ */
 #inopDialog {
   display: none; position: fixed; inset: 0; z-index: 200;
@@ -210,6 +254,19 @@ select {
 
 <!-- スキャンタブ -->
 <div id="tab-scan" style="display:flex; flex-direction:column; flex:1; overflow:hidden;">
+
+<!-- カメラオーバーレイ -->
+<div id="cameraOverlay">
+  <div id="cameraHeader">
+    <span id="cameraTitle">📷 バーコードをかざしてください</span>
+    <button id="cameraClose" onclick="stopCamera()">✕</button>
+  </div>
+  <div id="cameraViewport">
+    <div id="qr-reader"></div>
+    <div class="camera-aim"><div class="aim-box"></div></div>
+  </div>
+  <div id="cameraResult">スキャン待機中...</div>
+</div>
 
 <!-- 検索エリア -->
 <div id="searchWrap">
@@ -258,6 +315,10 @@ select {
   <button class="bb-btn active" id="bnav-scan" onclick="showTab('scan')">
     <span class="bb-icon">🔍</span>
     <span style="font-size:11px;">検索</span>
+  </button>
+  <button class="bb-btn" id="bnav-camera" onclick="startCamera()">
+    <span class="bb-icon">📷</span>
+    <span style="font-size:11px;">カメラ</span>
   </button>
   <button class="bb-btn" id="bnav-ops" onclick="showTab('ops')">
     <span class="bb-icon">📊</span>
@@ -684,6 +745,81 @@ function renderOpsLocations() {
     </div>`
   ).join('') || '<div style="color:var(--muted); padding:8px 0;">データなし</div>';
   document.getElementById('opsLocView').innerHTML = html;
+}
+
+// ===== カメラスキャン =====
+let _qrScanner = null;
+let _lastScanned = '';
+let _lastScannedAt = 0;
+
+async function startCamera() {
+  document.getElementById('cameraOverlay').classList.add('show');
+  document.getElementById('cameraResult').textContent = 'スキャン待機中...';
+  document.getElementById('cameraResult').className = '';
+
+  if (_qrScanner) {
+    try { await _qrScanner.start({ facingMode: 'environment' }, { fps: 10, aspectRatio: 1.0 }, onCameraScan, null); }
+    catch {}
+    return;
+  }
+
+  _qrScanner = new Html5Qrcode('qr-reader');
+  try {
+    await _qrScanner.start(
+      { facingMode: 'environment' },
+      { fps: 10, aspectRatio: 1.0 },
+      onCameraScan,
+      null
+    );
+  } catch (e) {
+    document.getElementById('cameraResult').textContent = 'カメラにアクセスできません';
+    document.getElementById('cameraResult').className = 'ng';
+  }
+}
+
+async function stopCamera() {
+  if (_qrScanner) {
+    try { await _qrScanner.stop(); } catch {}
+  }
+  document.getElementById('cameraOverlay').classList.remove('show');
+}
+
+async function onCameraScan(decodedText) {
+  // 同じバーコードを連続で読まないよう1.5秒ガード
+  const now = Date.now();
+  if (decodedText === _lastScanned && now - _lastScannedAt < 1500) return;
+  _lastScanned = decodedText;
+  _lastScannedAt = now;
+
+  // バーコードで機材を検索
+  const eq = G.equipment.find(e =>
+    e.barcode === decodedText || e.id === decodedText
+  );
+
+  const resultEl = document.getElementById('cameraResult');
+  if (!eq) {
+    // APIで問い合わせ（バーコードが機材IDでない場合）
+    const result = await apiFetch(`/api/scan/${encodeURIComponent(decodedText)}`);
+    if (!result || result.type !== 'equipment') {
+      beep(440, 'square', 0.15);
+      resultEl.textContent = `未登録: ${decodedText}`;
+      resultEl.className = 'ng';
+      return;
+    }
+    // APIから取得した機材でチェック処理
+    beep(1200, 'sine', 0.15);
+    resultEl.textContent = `✓ ${result.data.name}`;
+    resultEl.className = 'ok';
+    await processCheck(result.data);
+    return;
+  }
+
+  beep(1200, 'sine', 0.15);
+  resultEl.textContent = `✓ ${eq.name}`;
+  resultEl.className = 'ok';
+
+  // カメラを維持したままチェック処理
+  await processCheck(eq);
 }
 
 // ===== ユーティリティ =====
