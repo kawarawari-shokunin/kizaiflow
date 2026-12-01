@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>KizaiFlow</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+:root {
+  --bg:     #080c14;
+  --bg2:    #0d1220;
+  --bg3:    #111827;
+  --border: #1a2340;
+  --text:   #e2e8f0;
+  --muted:  #4a5568;
+  --ok:     #22c55e;
+  --ok-bg:  rgba(34,197,94,0.15);
+  --warn:   #f59e0b;
+  --warn-bg:rgba(245,158,11,0.15);
+  --ng:     #ef4444;
+  --ng-bg:  rgba(239,68,68,0.15);
+  --blue:   #3b82f6;
+  --side-w: 220px;
+}
+
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, sans-serif; font-size: 15px; }
+body { display: flex; flex-direction: column; overflow: hidden; }
+
+/* ===== トップバー ===== */
+#topBar {
+  height: 56px; flex-shrink: 0; background: var(--bg2); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; padding: 0 16px; gap: 12px; z-index: 20;
+}
+#topBar h1 { font-size: 17px; font-weight: bold; flex: 1; }
+#loadingDot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+#loadingDot.ok { background: var(--ok); }
+
+/* ===== レイアウト本体 ===== */
+#layout { flex: 1; display: flex; overflow: hidden; }
+
+/* ===== サイドナビ（PC） ===== */
+#sideNav {
+  width: var(--side-w); flex-shrink: 0; background: var(--bg2);
+  border-right: 1px solid var(--border); overflow-y: auto; display: flex; flex-direction: column;
+}
+.sn-link {
+  display: flex; align-items: center; gap: 10px; padding: 14px 20px;
+  color: var(--muted); cursor: pointer; border: none; background: transparent;
+  font-size: 14px; text-align: left; width: 100%; border-left: 3px solid transparent;
+}
+.sn-link.active { color: var(--text); background: var(--bg3); border-left-color: var(--blue); }
+.sn-link .sn-icon { font-size: 18px; width: 22px; text-align: center; flex-shrink: 0; }
+.sn-brand { padding: 16px 20px; font-size: 16px; font-weight: bold; border-bottom: 1px solid var(--border); }
+
+/* ===== メインコンテンツ ===== */
+#main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+.tab-pane { display: none; flex: 1; overflow: hidden; flex-direction: column; }
+.tab-pane.active { display: flex; }
+.tab-scroll { flex: 1; overflow-y: auto; padding: 16px; }
+
+/* ===== ボトムナビ（スマホ） ===== */
+#bottomNav {
+  display: none; flex-shrink: 0; background: var(--bg2); border-top: 1px solid var(--border);
+  height: 60px;
+}
+.bn-link {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; border: none; background: transparent; color: var(--muted); font-size: 10px; cursor: pointer;
+}
+.bn-link.active { color: var(--blue); }
+.bn-icon { font-size: 20px; }
+
+@media (max-width: 767px) {
+  #sideNav { display: none; }
+  #bottomNav { display: flex; }
+}
+
+/* ===== 共通カード ===== */
+.card { background: var(--bg3); border-radius: 10px; padding: 16px; margin-bottom: 12px; }
+.card-title { font-size: 14px; font-weight: bold; margin-bottom: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.form-row { margin-bottom: 10px; }
+.form-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; display: block; text-transform: uppercase; letter-spacing: .6px; }
+select, input[type="text"], input[type="search"] {
+  width: 100%; padding: 11px 12px; background: var(--bg2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; font-size: 15px;
+  -webkit-appearance: none; appearance: none; min-height: 44px;
+}
+select:focus, input:focus { outline: none; border-color: var(--blue); }
+.btn {
+  padding: 11px 20px; border: none; border-radius: 8px; font-size: 14px; font-weight: bold;
+  cursor: pointer; min-height: 44px;
+}
+.btn-primary { background: var(--blue); color: #fff; }
+.btn-ok  { background: #14532d; color: var(--ok); border: 1px solid var(--ok); }
+.btn-ng  { background: #7f1d1d; color: var(--ng); border: 1px solid var(--ng); }
+
+/* ===== 進捗バー ===== */
+.prog-wrap { background: var(--border); border-radius: 6px; height: 10px; overflow: hidden; margin: 6px 0 2px; }
+.prog-fill { height: 100%; border-radius: 6px; transition: width .4s; }
+.prog-text { font-size: 12px; color: var(--muted); }
+
+/* ===== CP ボタン ===== */
+.cp-list { display: flex; flex-direction: column; gap: 8px; }
+.cp-btn {
+  width: 100%; padding: 14px 16px; border-radius: 8px; font-size: 14px; font-weight: bold;
+  cursor: pointer; border: 2px solid; text-align: left; background: transparent;
+  display: flex; justify-content: space-between; align-items: center; min-height: 52px;
+}
+.cp-btn.depart        { border-color: #7f1d1d; color: #f87171; }
+.cp-btn.arrive        { border-color: #14532d; color: #4ade80; }
+.cp-btn.active.depart { background: #7f1d1d; color: #fff; border-color: var(--ng); }
+.cp-btn.active.arrive { background: #14532d; color: #fff; border-color: var(--ok); }
+.cp-dir { font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(255,255,255,0.1); }
+
+/* ===== チェックリスト ===== */
+#checkHeader { flex-shrink: 0; background: var(--bg2); border-bottom: 1px solid var(--border); padding: 12px 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#checkProgress { flex-shrink: 0; background: var(--bg3); border-bottom: 1px solid var(--border); padding: 10px 16px; display: none; }
+#checkList { flex: 1; overflow-y: auto; }
+
+.ck-row {
+  display: flex; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--border);
+  gap: 12px; cursor: pointer; min-height: 60px; transition: background .1s;
+}
+.ck-row:active { background: var(--bg3); }
+.ck-row.checked { opacity: 0.5; }
+.ck-check {
+  width: 32px; height: 32px; border-radius: 8px; border: 2px solid var(--border);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  font-size: 18px; transition: all .15s;
+}
+.ck-row.checked .ck-check { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.ck-row.depart.checked  .ck-check { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
+.ck-info { flex: 1; min-width: 0; }
+.ck-name { font-size: 16px; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck-sub  { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.ck-badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; flex-shrink: 0; }
+.badge-inop { background: var(--ng-bg); color: var(--ng); }
+.badge-box  { background: rgba(59,130,246,0.15); color: var(--blue); }
+.ck-sep { padding: 8px 16px; font-size: 11px; color: var(--muted); background: var(--bg2); text-transform: uppercase; letter-spacing: .8px; border-bottom: 1px solid var(--border); }
+
+/* ===== 拠点ビュー ===== */
+.loc-group { background: var(--bg3); border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+.loc-hd { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; cursor: pointer; }
+.loc-hd .loc-nm { font-weight: bold; }
+.loc-cnt { background: var(--blue); color: #fff; font-size: 11px; padding: 2px 10px; border-radius: 10px; }
+.loc-body-g { padding: 0 16px 12px; display: none; }
+.eq-row-g { display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 0; border-bottom: 1px solid var(--border); }
+.eq-row-g:last-child { border-bottom: none; }
+.eq-nm { font-weight: bold; }
+.eq-id { font-size: 12px; color: var(--muted); }
+.status-badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; }
+
+/* ===== 運用タブ ===== */
+.ev-card { background: var(--bg3); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; }
+.ev-name { font-weight: bold; margin-bottom: 8px; }
+
+/* ===== ローディング ===== */
+#loadOverlay {
+  position: fixed; inset: 0; background: var(--bg); display: flex;
+  align-items: center; justify-content: center; z-index: 999; flex-direction: column; gap: 16px;
+}
+.spinner { width: 40px; height: 40px; border: 4px solid var(--border);
+           border-top-color: var(--blue); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ===== フラッシュ通知 ===== */
+#flashMsg {
+  position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%);
+  padding: 12px 24px; border-radius: 10px; font-size: 15px; font-weight: bold;
+  display: none; z-index: 500; white-space: nowrap; max-width: 90vw; text-align: center;
+}
+#flashMsg.ok   { background: var(--ok-bg);   color: var(--ok);   border: 1px solid var(--ok); }
+#flashMsg.warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn); }
+#flashMsg.ng   { background: var(--ng-bg);   color: var(--ng);   border: 1px solid var(--ng); }
+
+/* ===== inopダイアログ ===== */
+#inopDialog {
+  display: none; position: fixed; inset: 0; z-index: 200;
+  background: rgba(0,0,0,0.85); align-items: center; justify-content: center;
+}
+#inopDialog.show { display: flex; }
+#inopBox {
+  background: #110000; border: 3px solid var(--ng); border-radius: 16px;
+  padding: 32px 24px; max-width: 400px; width: 92%; text-align: center;
+}
+.id-title { font-size: 20px; font-weight: bold; color: var(--ng); margin-bottom: 8px; }
+.id-name  { font-size: 18px; margin-bottom: 6px; }
+.id-note  { font-size: 13px; color: var(--warn); margin-bottom: 20px; min-height: 1.2em; }
+.id-btn   { display: block; width: 100%; padding: 16px; border: none; border-radius: 10px;
+            font-size: 16px; font-weight: bold; margin-top: 10px; cursor: pointer; }
+.id-btn-go { background: #991b1b; color: #fff; }
+.id-btn-no { background: #1a1a2a; color: var(--muted); border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+
+<!-- ローディング -->
+<div id="loadOverlay">
+  <div class="spinner"></div>
+  <div style="color:var(--muted);">読み込み中...</div>
+</div>
+
+<!-- トップバー -->
+<div id="topBar">
+  <h1>KizaiFlow</h1>
+  <div id="loadingDot" title="接続状態"></div>
+</div>
+
+<!-- レイアウト本体 -->
+<div id="layout">
+
+  <!-- サイドナビ（PC） -->
+  <nav id="sideNav">
+    <div class="sn-brand">KizaiFlow</div>
+    <button class="sn-link active" onclick="showTab('checklist')">
+      <span class="sn-icon">☑️</span> チェックリスト
+    </button>
+    <button class="sn-link" onclick="showTab('location')">
+      <span class="sn-icon">📍</span> 拠点在庫
+    </button>
+    <button class="sn-link" onclick="showTab('ops')">
+      <span class="sn-icon">📊</span> 運用
+    </button>
+    <button class="sn-link" onclick="showTab('event')">
+      <span class="sn-icon">📋</span> イベント
+    </button>
+    <button class="sn-link" onclick="showTab('admin')">
+      <span class="sn-icon">⚙️</span> 管理
+    </button>
+  </nav>
+
+  <!-- メインコンテンツ -->
+  <div id="main">
+
+    <!-- ===== チェックリストタブ ===== -->
+    <div id="tab-checklist" class="tab-pane active">
+      <div id="checkHeader">
+        <!-- イベント選択 -->
+        <div style="flex:1; min-width:160px;">
+          <select id="checkEventSel" onchange="onCheckEventChange()">
+            <option value="">-- イベントを選択 --</option>
+          </select>
+        </div>
+        <!-- 作業者 -->
+        <div style="min-width:120px;">
+          <select id="checkOperatorSel">
+            <option value="">-- 作業者 --</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- CP選択エリア（イベント選択後に表示） -->
+      <div id="cpArea" style="display:none; flex-shrink:0; padding:10px 16px; background:var(--bg2); border-bottom:1px solid var(--border);">
+        <div style="font-size:11px; color:var(--muted); margin-bottom:6px; text-transform:uppercase; letter-spacing:.8px;">チェックポイント</div>
+        <div class="cp-list" id="cpButtons"></div>
+      </div>
+
+      <!-- 進捗バー -->
+      <div id="checkProgress">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span id="progLabel" style="font-size:13px; font-weight:bold;"></span>
+          <span id="progPct" style="font-size:13px; color:var(--blue); font-weight:bold;"></span>
+        </div>
+        <div class="prog-wrap"><div class="prog-fill" id="progBar" style="width:0%;background:var(--blue);"></div></div>
+        <div id="progDetail" class="prog-text"></div>
+      </div>
+
+      <!-- チェックリスト本体 -->
+      <div id="checkList">
+        <div style="color:var(--muted); padding:40px; text-align:center;">
+          イベントとチェックポイントを選択してください
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 拠点在庫タブ ===== -->
+    <div id="tab-location" class="tab-pane">
+      <div style="padding:12px 16px; flex-shrink:0; border-bottom:1px solid var(--border);">
+        <input type="search" id="locSearch" placeholder="機材名・IDで絞り込み..." oninput="renderLocations()">
+      </div>
+      <div class="tab-scroll" id="locationView">
+        <div style="color:var(--muted); padding:40px; text-align:center;">読み込み中...</div>
+      </div>
+    </div>
+
+    <!-- ===== 運用タブ ===== -->
+    <div id="tab-ops" class="tab-pane">
+      <div class="tab-scroll">
+        <div class="card">
+          <div class="card-title">イベント進捗</div>
+          <div id="opsProgressList">
+            <div style="color:var(--muted);">データなし</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">拠点別在庫</div>
+          <div id="opsLocSummary"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== イベントタブ ===== -->
+    <div id="tab-event" class="tab-pane">
+      <div class="tab-scroll">
+        <div class="card">
+          <div class="card-title">イベント一覧</div>
+          <div id="eventList">
+            <div style="color:var(--muted);">読み込み中...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 管理タブ ===== -->
+    <div id="tab-admin" class="tab-pane">
+      <div class="tab-scroll">
+        <div class="card">
+          <div class="card-title">機材</div>
+          <div style="display:flex; gap:8px; margin-bottom:10px;">
+            <input type="search" id="adminEqSearch" placeholder="名前・IDで検索..." oninput="renderAdminEq()" style="flex:1;">
+          </div>
+          <div id="adminEqList" style="max-height:400px; overflow-y:auto;"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">拠点</div>
+          <div id="adminLocList"></div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- #main -->
+</div><!-- #layout -->
+
+<!-- ボトムナビ（スマホ） -->
+<div id="bottomNav">
+  <button class="bn-link active" onclick="showTab('checklist')">
+    <span class="bn-icon">☑️</span>チェック
+  </button>
+  <button class="bn-link" onclick="showTab('location')">
+    <span class="bn-icon">📍</span>拠点
+  </button>
+  <button class="bn-link" onclick="showTab('ops')">
+    <span class="bn-icon">📊</span>運用
+  </button>
+  <button class="bn-link" onclick="showTab('event')">
+    <span class="bn-icon">📋</span>イベント
+  </button>
+  <button class="bn-link" onclick="showTab('admin')">
+    <span class="bn-icon">⚙️</span>管理
+  </button>
+</div>
+
+<!-- フラッシュ通知 -->
+<div id="flashMsg"></div>
+
+<!-- inopダイアログ -->
+<div id="inopDialog">
+  <div id="inopBox">
+    <div style="font-size:48px; margin-bottom:10px;">⚠️</div>
+    <div class="id-title">故障・使用不可</div>
+    <div class="id-name" id="inopName"></div>
+    <div class="id-note" id="inopNote"></div>
+    <button class="id-btn id-btn-go" onclick="continueInop()">このまま続行</button>
+    <button class="id-btn id-btn-no" onclick="cancelInop()">キャンセル</button>
+  </div>
+</div>
+
+<script>
+const API = '';
+
+const G = {
+  equipment: [],
+  locations: [],
+  events: [],
+  operators: [],
+  checkpoints: [],
+  eventItems: [],
+  checkStatus: [],
+  selectedEventId: '',
+  selectedCpId: '',
+  selectedCpDir: '',
+  _pendingInop: null,
+};
+
+// ===== 初期化 =====
+window.onload = async function() {
+  const data = await apiFetch('/api/init');
+  if (!data) { document.getElementById('loadOverlay').innerHTML = '<div style="color:var(--ng)">読み込みエラー</div>'; return; }
+  G.equipment = data.equipment || [];
+  G.locations = data.locations || [];
+  G.events    = data.events    || [];
+  G.operators = data.operators || [];
+
+  // セレクト初期化
+  const evSel = document.getElementById('checkEventSel');
+  G.events.filter(e => !e.archived_at).forEach(ev => {
+    evSel.innerHTML += `<option value="${esc(ev.id)}">${esc(ev.name)}</option>`;
+  });
+  const opSel = document.getElementById('checkOperatorSel');
+  G.operators.forEach(op => {
+    opSel.innerHTML += `<option value="${esc(op.name)}">${esc(op.name)}</option>`;
+  });
+
+  renderLocations();
+  renderOps();
+  renderEventList();
+  renderAdminEq();
+  renderAdminLoc();
+
+  document.getElementById('loadOverlay').style.display = 'none';
+  document.getElementById('loadingDot').classList.add('ok');
+};
+
+// ===== タブ切替 =====
+const TABS = ['checklist','location','ops','event','admin'];
+function showTab(name) {
+  TABS.forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('active', t === name);
+    document.querySelectorAll(`.sn-link, .bn-link`).forEach((el, i) => {
+      // onclick属性からタブ名を抽出して判定
+      if (el.getAttribute('onclick')?.includes(`'${t}'`)) {
+        el.classList.toggle('active', t === name);
+      }
+    });
+  });
+}
+
+// ===== チェックリスト =====
+async function onCheckEventChange() {
+  G.selectedEventId = document.getElementById('checkEventSel').value;
+  G.selectedCpId = '';
+  G.eventItems = [];
+  G.checkStatus = [];
+  G.checkpoints = [];
+  document.getElementById('cpArea').style.display = G.selectedEventId ? '' : 'none';
+  document.getElementById('checkProgress').style.display = 'none';
+  document.getElementById('checkList').innerHTML =
+    '<div style="color:var(--muted); padding:40px; text-align:center;">チェックポイントを選択してください</div>';
+  if (!G.selectedEventId) return;
+
+  const cps = await apiFetch(`/api/events/${G.selectedEventId}/checkpoints`);
+  G.checkpoints = cps || [];
+  renderCpButtons();
+}
+
+function renderCpButtons() {
+  const html = G.checkpoints.map(cp => {
+    const dir = cp.direction === '発' ? 'depart' : 'arrive';
+    return `<button class="cp-btn ${dir}${cp.id === G.selectedCpId ? ' active' : ''}"
+                    onclick="selectCp('${esc(cp.id)}','${esc(cp.direction)}')">
+      <span>${esc(cp.name)}</span>
+      <span class="cp-dir">${esc(cp.direction)}</span>
+    </button>`;
+  }).join('') || '<div style="color:var(--muted);">CPなし</div>';
+  document.getElementById('cpButtons').innerHTML = html;
+}
+
+async function selectCp(cpId, direction) {
+  G.selectedCpId  = cpId;
+  G.selectedCpDir = direction;
+  renderCpButtons();
+  await loadCheckData();
+  renderChecklist();
+}
+
+async function loadCheckData() {
+  const [items, status] = await Promise.all([
+    apiFetch(`/api/events/${G.selectedEventId}/items`),
+    apiFetch(`/api/events/${G.selectedEventId}/check`),
+  ]);
+  G.eventItems  = (items  || []).filter(i => i.item_type === 'equipment');
+  G.checkStatus = status || [];
+}
+
+function isChecked(eventItemId) {
+  const cs = G.checkStatus.find(s => s.event_item_id === eventItemId && s.checkpoint_id === G.selectedCpId);
+  return !!(cs && cs.checked);
+}
+
+function renderChecklist() {
+  if (!G.selectedCpId || !G.eventItems.length) {
+    document.getElementById('checkList').innerHTML =
+      '<div style="color:var(--muted); padding:40px; text-align:center;">持ち出し機材なし</div>';
+    document.getElementById('checkProgress').style.display = 'none';
+    return;
+  }
+
+  const locMap = Object.fromEntries(G.locations.map(l => [l.id, l.name]));
+  const eqMap  = Object.fromEntries(G.equipment.map(e => [e.id, e]));
+
+  const done  = G.eventItems.filter(ei => isChecked(ei.id));
+  const undone = G.eventItems.filter(ei => !isChecked(ei.id));
+  const total = G.eventItems.length;
+  const checkedCount = done.length;
+  const pct = total > 0 ? Math.round(checkedCount / total * 100) : 0;
+  const color = pct === 100 ? 'var(--ok)' : pct > 50 ? 'var(--blue)' : 'var(--warn)';
+
+  // 進捗バー更新
+  const cp = G.checkpoints.find(c => c.id === G.selectedCpId);
+  document.getElementById('progLabel').textContent = cp?.name || '';
+  document.getElementById('progPct').textContent = `${pct}%`;
+  document.getElementById('progBar').style.width = `${Math.max(pct, 2)}%`;
+  document.getElementById('progBar').style.background = color;
+  document.getElementById('progDetail').textContent = `${checkedCount}/${total}件チェック済み`;
+  document.getElementById('checkProgress').style.display = '';
+
+  function renderRow(ei, checked) {
+    const eq = eqMap[ei.item_id];
+    if (!eq) return '';
+    const loc = locMap[eq.current_loc] || eq.current_loc || '';
+    let badge = '';
+    if (eq.inop) badge = `<span class="ck-badge badge-inop">故障</span>`;
+    else if (eq.category === 'コンテナ') badge = `<span class="ck-badge badge-box">コンテナ</span>`;
+    const dirCls = G.selectedCpDir === '発' ? ' depart' : '';
+    return `<div class="ck-row${checked ? ' checked' : ''}${dirCls}" onclick="toggleCheck('${esc(ei.id)}')">
+      <div class="ck-check">${checked ? '✓' : ''}</div>
+      <div class="ck-info">
+        <div class="ck-name">${esc(eq.name)}</div>
+        ${loc ? `<div class="ck-sub">📍 ${esc(loc)}</div>` : ''}
+      </div>
+      ${badge}
+    </div>`;
+  }
+
+  let html = '';
+  if (undone.length) {
+    html += `<div class="ck-sep">未チェック (${undone.length}件)</div>`;
+    html += undone.map(ei => renderRow(ei, false)).join('');
+  }
+  if (done.length) {
+    html += `<div class="ck-sep">チェック済み (${done.length}件)</div>`;
+    html += done.map(ei => renderRow(ei, true)).join('');
+  }
+  document.getElementById('checkList').innerHTML = html;
+}
+
+async function toggleCheck(eventItemId) {
+  const eq = G.equipment.find(e => {
+    const ei = G.eventItems.find(i => i.id === eventItemId);
+    return e.id === ei?.item_id;
+  });
+
+  // 故障確認
+  if (eq?.inop && !isChecked(eventItemId)) {
+    const proceed = await showInopDialog(eq);
+    if (!proceed) return;
+  }
+
+  const newChecked = !isChecked(eventItemId);
+  const operator = document.getElementById('checkOperatorSel').value;
+
+  await apiFetch(`/api/events/${G.selectedEventId}/check`, 'PUT', {
+    event_item_id: eventItemId,
+    checkpoint_id: G.selectedCpId,
+    checked: newChecked,
+    operator,
+  });
+
+  // ローカル更新
+  const existing = G.checkStatus.find(cs =>
+    cs.event_item_id === eventItemId && cs.checkpoint_id === G.selectedCpId
+  );
+  if (existing) { existing.checked = newChecked ? 1 : 0; }
+  else { G.checkStatus.push({ event_item_id: eventItemId, checkpoint_id: G.selectedCpId, checked: 1 }); }
+
+  if (newChecked) beep(1200, 'sine', 0.12);
+  showFlash(newChecked ? 'ok' : 'warn', newChecked ? '✓ チェック' : '取消');
+  renderChecklist();
+}
+
+// ===== 拠点在庫 =====
+function renderLocations() {
+  const q = (document.getElementById('locSearch')?.value || '').toLowerCase();
+  const locMap = {};
+  G.equipment.forEach(eq => {
+    if (eq.parent_id) return;
+    if (q && !(eq.name || '').toLowerCase().includes(q) && !(eq.id || '').toLowerCase().includes(q)) return;
+    const loc = eq.current_loc || 'unknown';
+    if (!locMap[loc]) locMap[loc] = [];
+    locMap[loc].push(eq);
+  });
+
+  const getLocName = id => G.locations.find(l => l.id === id)?.name || id || '不明';
+  const getIcon = id => {
+    const l = G.locations.find(l => l.id === id);
+    if (!l) return '📍';
+    if (l.type === '機材車') return '🚛';
+    if (l.type === '台車') return '🛒';
+    return '📍';
+  };
+
+  const html = Object.entries(locMap).map(([locId, eqs]) =>
+    `<div class="loc-group">
+      <div class="loc-hd" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='block'?'none':'block'">
+        <span class="loc-nm">${getIcon(locId)} ${esc(getLocName(locId))}</span>
+        <span class="loc-cnt">${eqs.length}件</span>
+      </div>
+      <div class="loc-body-g">${eqs.map(eq => `
+        <div class="eq-row-g">
+          <div>
+            <div class="eq-nm">${esc(eq.name)}</div>
+            <div class="eq-id">${esc(eq.id)}${eq.inop ? ' <span style="color:var(--ng);">⚠故障</span>' : ''}</div>
+          </div>
+        </div>`).join('')}
+      </div>
+    </div>`
+  ).join('') || '<div style="color:var(--muted); padding:40px; text-align:center;">機材なし</div>';
+  const el = document.getElementById('locationView');
+  if (el) el.innerHTML = html;
+}
+
+// ===== 運用 =====
+function renderOps() {
+  const activeEvents = G.events.filter(e => !e.archived_at);
+  const html = activeEvents.map(ev =>
+    `<div class="ev-card">
+      <div class="ev-name">${esc(ev.name)}</div>
+      <div class="prog-text" style="color:var(--muted);">データ読込中...</div>
+    </div>`
+  ).join('') || '<div style="color:var(--muted);">進行中のイベントなし</div>';
+  const el = document.getElementById('opsProgressList');
+  if (el) el.innerHTML = html;
+
+  const locHtml = G.locations.map(l => {
+    const cnt = G.equipment.filter(e => e.current_loc === l.id).length;
+    return `<div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border);">
+      <span>${esc(l.name)}</span>
+      <span style="color:var(--muted);">${cnt}件</span>
+    </div>`;
+  }).join('');
+  const locEl = document.getElementById('opsLocSummary');
+  if (locEl) locEl.innerHTML = locHtml || '<div style="color:var(--muted);">データなし</div>';
+}
+
+// ===== イベント一覧 =====
+function renderEventList() {
+  const html = G.events.filter(e => !e.archived_at).map(ev =>
+    `<div style="display:flex; justify-content:space-between; align-items:center;
+                 padding:12px 0; border-bottom:1px solid var(--border);">
+      <div>
+        <div style="font-weight:bold;">${esc(ev.name)}</div>
+        <div style="font-size:12px; color:var(--muted);">${esc(ev.id)}</div>
+      </div>
+      <button class="btn btn-primary" style="font-size:12px; padding:8px 14px;"
+              onclick="document.getElementById('checkEventSel').value='${esc(ev.id)}'; onCheckEventChange(); showTab('checklist');">
+        チェック
+      </button>
+    </div>`
+  ).join('') || '<div style="color:var(--muted);">イベントなし</div>';
+  const el = document.getElementById('eventList');
+  if (el) el.innerHTML = html;
+}
+
+// ===== 管理タブ =====
+function renderAdminEq() {
+  const q = (document.getElementById('adminEqSearch')?.value || '').toLowerCase();
+  const list = G.equipment.filter(eq =>
+    !q || (eq.name || '').toLowerCase().includes(q) || (eq.id || '').toLowerCase().includes(q)
+  ).slice(0, 100);
+  const locMap = Object.fromEntries(G.locations.map(l => [l.id, l.name]));
+  const html = list.map(eq =>
+    `<div style="display:flex; justify-content:space-between; align-items:center;
+                 padding:10px 0; border-bottom:1px solid var(--border);">
+      <div>
+        <div style="font-weight:bold;">${eq.inop ? '<span style="color:var(--ng);">⚠</span> ' : ''}${esc(eq.name)}</div>
+        <div style="font-size:12px; color:var(--muted);">${esc(eq.id)} · ${esc(locMap[eq.current_loc] || eq.current_loc || '不明')}</div>
+      </div>
+      ${eq.category === 'コンテナ' ? '<span style="font-size:11px; color:var(--blue);">📦 コンテナ</span>' : ''}
+    </div>`
+  ).join('') || '<div style="color:var(--muted);">データなし</div>';
+  const el = document.getElementById('adminEqList');
+  if (el) el.innerHTML = html;
+  if (G.equipment.length > 100) {
+    el.innerHTML += `<div style="color:var(--muted); font-size:12px; padding:8px 0;">${G.equipment.length - 100}件省略（検索で絞り込み）</div>`;
+  }
+}
+function renderAdminLoc() {
+  const html = G.locations.map(l =>
+    `<div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border);">
+      <div>
+        <div style="font-weight:bold;">${esc(l.name)}</div>
+        <div style="font-size:12px; color:var(--muted);">${esc(l.type || '')} · ${esc(l.id)}</div>
+      </div>
+    </div>`
+  ).join('') || '<div style="color:var(--muted);">データなし</div>';
+  const el = document.getElementById('adminLocList');
+  if (el) el.innerHTML = html;
+}
+
+// ===== inopダイアログ =====
+function showInopDialog(eq) {
+  document.getElementById('inopName').textContent = eq.name;
+  document.getElementById('inopNote').textContent = eq.note || '';
+  document.getElementById('inopDialog').classList.add('show');
+  return new Promise(resolve => { G._pendingInop = { resolve }; });
+}
+function continueInop() {
+  document.getElementById('inopDialog').classList.remove('show');
+  if (G._pendingInop) { G._pendingInop.resolve(true); G._pendingInop = null; }
+}
+function cancelInop() {
+  document.getElementById('inopDialog').classList.remove('show');
+  if (G._pendingInop) { G._pendingInop.resolve(false); G._pendingInop = null; }
+}
+
+// ===== フラッシュ通知 =====
+let _flashTimer = null;
+function showFlash(type, msg) {
+  const el = document.getElementById('flashMsg');
+  el.className = type; el.textContent = msg; el.style.display = 'block';
+  if (_flashTimer) clearTimeout(_flashTimer);
+  _flashTimer = setTimeout(() => { el.style.display = 'none'; }, 2000);
+}
+
+// ===== ユーティリティ =====
+async function apiFetch(path, method = 'GET', body = null) {
+  try {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body) opts.body = JSON.stringify(body);
+    const res = await fetch(API + path, opts);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch { return null; }
+}
+function beep(freq, type, duration) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.3, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    o.start(ctx.currentTime); o.stop(ctx.currentTime + duration);
+  } catch {}
+}
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>

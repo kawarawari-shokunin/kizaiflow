@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>KizaiFlow - スマホ</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+:root {
+  --bg:     #080c14;
+  --bg2:    #0d1220;
+  --bg3:    #111827;
+  --border: #1a2340;
+  --text:   #e2e8f0;
+  --muted:  #4a5568;
+  --ok:     #22c55e;
+  --ok-bg:  rgba(34,197,94,0.15);
+  --warn:   #f59e0b;
+  --warn-bg:rgba(245,158,11,0.15);
+  --ng:     #ef4444;
+  --ng-bg:  rgba(239,68,68,0.15);
+  --blue:   #3b82f6;
+}
+html, body { height: 100%; overflow: hidden; }
+body { font-family: -apple-system, sans-serif; background: var(--bg); color: var(--text);
+       display: flex; flex-direction: column; font-size: 15px; }
+
+/* 運用タブカード */
+.ops-card { background: var(--bg3); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; }
+.ops-card select, .ops-card input {
+  width: 100%; padding: 12px; background: var(--bg2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; font-size: 15px;
+  -webkit-appearance: none; margin-top: 6px; min-height: 48px;
+}
+.ops-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+.prog-bar-wrap { background: var(--border); border-radius: 6px; height: 10px; overflow: hidden; margin: 8px 0 4px; }
+.prog-bar-fill { height: 100%; border-radius: 6px; transition: width .4s; }
+.prog-text { font-size: 12px; color: var(--muted); }
+.loc-group-m { background: var(--bg3); border-radius: 10px; margin-bottom: 8px; overflow: hidden; }
+.loc-group-hd { display: flex; justify-content: space-between; align-items: center;
+                padding: 14px 16px; cursor: pointer; }
+.loc-group-hd .lgn { font-weight: bold; }
+.loc-cnt { background: var(--blue); color: #fff; font-size: 11px; padding: 2px 10px; border-radius: 10px; }
+.loc-items { padding: 0 16px 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.eq-chip-m { font-size: 12px; padding: 4px 10px; border-radius: 6px; background: var(--bg2);
+             border: 1px solid var(--border); }
+
+/* ステータスバー */
+#statusBar {
+  background: var(--bg2); border-bottom: 1px solid var(--border);
+  display: flex; align-items: stretch; height: 56px; flex-shrink: 0;
+}
+.sb-item { display: flex; flex-direction: column; justify-content: center;
+           padding: 0 14px; border-right: 1px solid var(--border); min-width: 0; flex: 1; }
+.sb-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+.sb-val   { font-size: 14px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-val.none { color: #2a3a50; }
+
+/* 検索エリア */
+#searchWrap {
+  padding: 10px 12px; background: var(--bg2); border-bottom: 1px solid var(--border);
+  flex-shrink: 0; position: relative;
+}
+#searchInput {
+  width: 100%; padding: 13px 14px; background: var(--bg3); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; font-size: 16px;
+  outline: none; min-height: 48px;
+}
+#searchInput:focus { border-color: var(--blue); }
+#searchInput::placeholder { color: var(--muted); }
+
+/* サジェストリスト */
+#suggestList {
+  display: none; position: absolute; left: 12px; right: 12px; top: 100%;
+  background: var(--bg3); border: 1.5px solid var(--blue);
+  border-radius: 0 0 10px 10px; max-height: 50vh; overflow-y: auto;
+  z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+.sg-item {
+  display: flex; align-items: center; padding: 14px 16px;
+  border-bottom: 1px solid var(--border); gap: 12px; cursor: pointer;
+  min-height: 60px;
+}
+.sg-item:last-child { border-bottom: none; }
+.sg-item:active { background: rgba(59,130,246,0.15); }
+.sg-info { flex: 1; min-width: 0; }
+.sg-name { font-size: 16px; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-sub  { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.sg-badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; flex-shrink: 0; }
+.badge-inop { background: var(--ng-bg); color: var(--ng); }
+.badge-box  { background: rgba(59,130,246,0.15); color: var(--blue); }
+
+/* 結果フラッシュ */
+#resultFlash {
+  flex-shrink: 0; display: none; padding: 14px 16px; font-size: 16px; font-weight: bold;
+  text-align: center;
+}
+#resultFlash.ok   { background: var(--ok-bg);   color: var(--ok); }
+#resultFlash.ng   { background: var(--ng-bg);    color: var(--ng); }
+#resultFlash.warn { background: var(--warn-bg);  color: var(--warn); }
+
+/* 最近のスキャン */
+#recentWrap { flex: 1; overflow-y: auto; }
+.r-header { padding: 10px 16px 6px; font-size: 10px; color: var(--muted);
+            text-transform: uppercase; letter-spacing: .8px; }
+.r-row { display: flex; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); gap: 10px; }
+.r-ts   { font-size: 11px; color: var(--muted); flex-shrink: 0; }
+.r-name { flex: 1; font-size: 14px; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r-tag  { font-size: 11px; padding: 3px 10px; border-radius: 10px; flex-shrink: 0; }
+.tag-ok   { background: var(--ok-bg);   color: var(--ok); }
+.tag-undo { background: var(--warn-bg); color: var(--warn); }
+
+/* ボトムバー */
+.bottom-bar {
+  display: flex; flex-shrink: 0; background: var(--bg2);
+  border-top: 1px solid var(--border); height: 72px; align-items: stretch;
+}
+.bb-btn {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; border: none; background: transparent; color: var(--muted);
+  font-size: 11px; cursor: pointer; border-right: 1px solid var(--border);
+  padding: 0 8px; min-width: 0;
+}
+.bb-btn:last-child { border-right: none; }
+.bb-btn .bb-icon { font-size: 22px; }
+.bb-btn.active { color: var(--blue); }
+
+/* 設定オーバーレイ */
+#settingsOverlay {
+  display: none; position: fixed; inset: 0; z-index: 100;
+  background: var(--bg); flex-direction: column; overflow: hidden;
+}
+#settingsOverlay.show { display: flex; }
+.settings-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 16px; height: 56px; background: var(--bg2);
+  border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.settings-title { font-size: 17px; font-weight: bold; }
+#settingsClose {
+  font-size: 22px; padding: 12px; border: none; background: transparent;
+  color: var(--muted); cursor: pointer; min-width: 48px; min-height: 48px;
+}
+.settings-body { flex: 1; overflow-y: auto; padding: 16px; }
+.sect-label {
+  font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px;
+  margin-bottom: 8px; margin-top: 20px; padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.sect-label:first-child { margin-top: 0; }
+.op-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.op-btn {
+  padding: 18px 8px; border-radius: 10px; border: 2px solid var(--border);
+  background: var(--bg3); color: var(--muted); font-size: 15px; font-weight: bold;
+  cursor: pointer; min-height: 60px;
+}
+.op-btn.active { border-color: var(--blue); background: rgba(59,130,246,0.12); color: #fff; }
+select {
+  width: 100%; padding: 16px 12px; background: var(--bg3); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; font-size: 15px;
+  -webkit-appearance: none; appearance: none; min-height: 56px;
+}
+.cp-list { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.cp-btn {
+  width: 100%; padding: 18px 16px; border-radius: 8px; font-size: 15px; font-weight: bold;
+  cursor: pointer; border: 2px solid; text-align: left; background: transparent;
+  display: flex; justify-content: space-between; align-items: center; min-height: 60px;
+}
+.cp-btn.depart        { border-color: #7f1d1d; color: #f87171; }
+.cp-btn.arrive        { border-color: #14532d; color: #4ade80; }
+.cp-btn.active.depart { background: #7f1d1d; color: #fff; border-color: var(--ng); }
+.cp-btn.active.arrive { background: #14532d; color: #fff; border-color: var(--ok); }
+.cp-dir { font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(255,255,255,0.1); }
+
+/* inopダイアログ */
+#inopDialog {
+  display: none; position: fixed; inset: 0; z-index: 200;
+  background: rgba(0,0,0,0.85); align-items: center; justify-content: center;
+}
+#inopDialog.show { display: flex; }
+#inopBox {
+  background: #110000; border: 3px solid var(--ng); border-radius: 16px;
+  padding: 32px 24px; max-width: 400px; width: 92%; text-align: center;
+}
+.id-title { font-size: 20px; font-weight: bold; color: var(--ng); margin-bottom: 8px; }
+.id-name  { font-size: 18px; margin-bottom: 6px; }
+.id-note  { font-size: 13px; color: var(--warn); margin-bottom: 20px; min-height: 1.2em; }
+.id-btn   { display: block; width: 100%; padding: 18px; border: none; border-radius: 10px;
+            font-size: 16px; font-weight: bold; margin-top: 10px; cursor: pointer; min-height: 60px; }
+.id-btn-go { background: #991b1b; color: #fff; }
+.id-btn-no { background: #1a1a2a; color: var(--muted); border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+
+<!-- ステータスバー -->
+<div id="statusBar">
+  <div class="sb-item">
+    <span class="sb-label">作業者</span>
+    <span class="sb-val none" id="sbOperator">未選択</span>
+  </div>
+  <div class="sb-item">
+    <span class="sb-label">チェックポイント</span>
+    <span class="sb-val none" id="sbCheckpoint">未選択</span>
+  </div>
+  <div class="sb-item" style="flex:0 0 auto; padding:0 12px; align-items:flex-end; justify-content:center;">
+    <span class="sb-val" id="sbCount">0件</span>
+  </div>
+</div>
+
+<!-- スキャンタブ -->
+<div id="tab-scan" style="display:flex; flex-direction:column; flex:1; overflow:hidden;">
+
+<!-- 検索エリア -->
+<div id="searchWrap">
+  <input id="searchInput" type="search" placeholder="機材名・バーコードで検索..."
+         autocomplete="off" autocorrect="off" autocapitalize="off"
+         oninput="updateSuggest()" onkeydown="onSearchKeydown(event)" />
+  <div id="suggestList"></div>
+</div>
+
+<!-- 結果フラッシュ -->
+<div id="resultFlash"></div>
+
+<!-- 最近のスキャン -->
+<div id="recentWrap">
+  <div class="r-header">最近のチェック</div>
+  <div id="recentList">
+    <div style="color:var(--muted); padding:20px 16px; font-size:14px;">チェック待機中</div>
+  </div>
+</div>
+
+</div><!-- #tab-scan -->
+
+<!-- 運用タブ -->
+<div id="tab-ops" style="display:none; flex-direction:column; flex:1; overflow:hidden;">
+  <div style="flex:1; overflow-y:auto; padding:12px;">
+    <div class="ops-card">
+      <div class="ops-label">イベント</div>
+      <select id="opsEventSel" onchange="opsSelectEvent()">
+        <option value="">-- 選択 --</option>
+      </select>
+    </div>
+    <div id="opsProgress" class="ops-card" style="display:none;">
+      <div id="opsProgressContent"></div>
+    </div>
+    <div id="opsCpList"></div>
+    <div class="ops-card">
+      <div class="ops-label">拠点別在庫</div>
+      <input id="opsLocSearch" type="search" placeholder="機材名で絞り込み..." oninput="renderOpsLocations()" style="margin-top:6px;" />
+      <div id="opsLocView" style="margin-top:8px;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ボトムバー -->
+<div class="bottom-bar">
+  <button class="bb-btn active" id="bnav-scan" onclick="showTab('scan')">
+    <span class="bb-icon">🔍</span>
+    <span style="font-size:11px;">検索</span>
+  </button>
+  <button class="bb-btn" id="bnav-ops" onclick="showTab('ops')">
+    <span class="bb-icon">📊</span>
+    <span style="font-size:11px;">運用</span>
+  </button>
+  <button class="bb-btn" onclick="openSettings('operator')">
+    <span class="bb-icon">👤</span>
+    <span id="bbOperator" style="font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%;">作業者</span>
+  </button>
+  <button class="bb-btn" onclick="openSettings('event')">
+    <span class="bb-icon">📋</span>
+    <span id="bbEvent" style="font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%;">イベント</span>
+  </button>
+  <button class="bb-btn" onclick="openSettings('cp')">
+    <span class="bb-icon">📍</span>
+    <span id="bbCp" style="font-size:11px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; color:var(--muted);">CP</span>
+  </button>
+</div>
+
+<!-- 設定オーバーレイ -->
+<div id="settingsOverlay">
+  <div class="settings-header">
+    <span class="settings-title" id="settingsTitle">設定</span>
+    <button id="settingsClose" onclick="closeSettings()">✕</button>
+  </div>
+  <div class="settings-body" id="settingsBody"></div>
+</div>
+
+<!-- inopダイアログ -->
+<div id="inopDialog">
+  <div id="inopBox">
+    <div style="font-size:48px; margin-bottom:10px;">⚠️</div>
+    <div class="id-title">故障・使用不可</div>
+    <div class="id-name" id="inopName"></div>
+    <div class="id-note" id="inopNote"></div>
+    <button class="id-btn id-btn-go" onclick="continueInop()">このまま続行</button>
+    <button class="id-btn id-btn-no" onclick="cancelInop()">キャンセル</button>
+  </div>
+</div>
+
+<script>
+const API = '';
+
+const G = {
+  equipment: [],
+  locations: [],
+  events: [],
+  operators: [],
+  eventItems: [],    // 選択イベントの持ち出しリスト
+  checkStatus: [],   // 選択イベントのチェック状態
+  operator: '',
+  eventId: '',
+  eventName: '',
+  cpId: '',
+  cpName: '',
+  checkCount: 0,
+  recentChecks: [],
+  _pendingInop: null,
+  _suggestIdx: -1,
+};
+
+window.onload = async function() {
+  const data = await apiFetch('/api/init');
+  if (!data) return;
+  G.equipment = data.equipment || [];
+  G.locations = data.locations || [];
+  G.events    = data.events    || [];
+  G.operators = data.operators || [];
+  updateStatusBar();
+};
+
+// ===== 検索サジェスト =====
+function updateSuggest() {
+  const q = document.getElementById('searchInput').value.trim().toLowerCase();
+  const list = document.getElementById('suggestList');
+  G._suggestIdx = -1;
+  if (q.length < 1) { list.style.display = 'none'; list.innerHTML = ''; return; }
+
+  const hits = G.equipment.filter(eq =>
+    (eq.name    || '').toLowerCase().includes(q) ||
+    (eq.barcode || '').toLowerCase().includes(q) ||
+    (eq.id      || '').toLowerCase().includes(q)
+  ).slice(0, 12);
+
+  if (!hits.length) { list.style.display = 'none'; list.innerHTML = ''; return; }
+
+  const locMap = Object.fromEntries(G.locations.map(l => [l.id, l.name]));
+  list.innerHTML = hits.map((eq, i) => {
+    const locName = locMap[eq.current_loc] || eq.current_loc || '';
+    let badge = '';
+    if (eq.inop) badge = `<span class="sg-badge badge-inop">故障</span>`;
+    else if (eq.category === 'コンテナ') badge = `<span class="sg-badge badge-box">コンテナ</span>`;
+    return `<div class="sg-item" data-idx="${i}" data-id="${esc(eq.id)}" onclick="pickItem('${esc(eq.id)}')">
+      <div class="sg-info">
+        <div class="sg-name">${esc(eq.name)}</div>
+        ${locName ? `<div class="sg-sub">${esc(locName)}</div>` : ''}
+      </div>
+      ${badge}
+    </div>`;
+  }).join('');
+  list.style.display = 'block';
+}
+
+function onSearchKeydown(e) {
+  const list = document.getElementById('suggestList');
+  const items = list.querySelectorAll('.sg-item');
+  if (!items.length) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    G._suggestIdx = Math.min(G._suggestIdx + 1, items.length - 1);
+    highlightSuggest(items);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    G._suggestIdx = Math.max(G._suggestIdx - 1, -1);
+    highlightSuggest(items);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (G._suggestIdx >= 0 && items[G._suggestIdx]) {
+      pickItem(items[G._suggestIdx].dataset.id);
+    }
+  } else if (e.key === 'Escape') {
+    list.style.display = 'none';
+  }
+}
+
+function highlightSuggest(items) {
+  items.forEach((el, i) => {
+    el.style.background = i === G._suggestIdx ? 'rgba(59,130,246,0.2)' : '';
+  });
+}
+
+async function pickItem(eqId) {
+  document.getElementById('suggestList').style.display = 'none';
+  document.getElementById('searchInput').value = '';
+  const eq = G.equipment.find(e => e.id === eqId);
+  if (!eq) return;
+  await processCheck(eq);
+}
+
+// ===== チェック処理 =====
+async function processCheck(eq) {
+  // 故障確認
+  if (eq.inop) {
+    const proceed = await showInopDialog(eq);
+    if (!proceed) return;
+  }
+
+  // イベント未選択の場合は単発チェック
+  if (!G.eventId) {
+    showFlash('warn', `${eq.name} — イベント未選択（単発）`);
+    addRecent(eq.name, 'ok');
+    return;
+  }
+  if (!G.cpId) {
+    showFlash('warn', 'チェックポイントを選択してください');
+    openSettings('event');
+    return;
+  }
+
+  // event_item_id を取得
+  await ensureEventItems();
+  const eventItem = G.eventItems.find(ei => ei.item_type === 'equipment' && ei.item_id === eq.id);
+  if (!eventItem) {
+    showFlash('warn', `${eq.name} — このイベントに未登録`);
+    addRecent(eq.name, 'undo');
+    return;
+  }
+
+  // チェック済みかどうか確認してトグル
+  const existing = G.checkStatus.find(cs =>
+    cs.event_item_id === eventItem.id && cs.checkpoint_id === G.cpId
+  );
+  const newChecked = !(existing && existing.checked);
+
+  await apiFetch(`/api/events/${G.eventId}/check`, 'PUT', {
+    event_item_id: eventItem.id,
+    checkpoint_id: G.cpId,
+    checked: newChecked,
+    operator: G.operator,
+  });
+
+  // ローカル更新
+  if (existing) {
+    existing.checked = newChecked ? 1 : 0;
+  } else {
+    G.checkStatus.push({ event_item_id: eventItem.id, checkpoint_id: G.cpId, checked: 1 });
+  }
+
+  if (newChecked) {
+    beep(1200, 'sine', 0.15);
+    showFlash('ok', `✓ ${eq.name}`);
+    addRecent(eq.name, 'ok');
+    G.checkCount++;
+  } else {
+    showFlash('warn', `取消: ${eq.name}`);
+    addRecent(eq.name, 'undo');
+    G.checkCount = Math.max(0, G.checkCount - 1);
+  }
+  updateStatusBar();
+}
+
+async function ensureEventItems() {
+  if (G.eventItems.length > 0) return;
+  const [items, status] = await Promise.all([
+    apiFetch(`/api/events/${G.eventId}/items`),
+    apiFetch(`/api/events/${G.eventId}/check`),
+  ]);
+  G.eventItems   = items  || [];
+  G.checkStatus  = status || [];
+}
+
+// ===== inopダイアログ =====
+function showInopDialog(eq) {
+  document.getElementById('inopName').textContent = eq.name;
+  document.getElementById('inopNote').textContent = eq.note || '';
+  document.getElementById('inopDialog').classList.add('show');
+  return new Promise(resolve => { G._pendingInop = { resolve }; });
+}
+function continueInop() {
+  document.getElementById('inopDialog').classList.remove('show');
+  if (G._pendingInop) { G._pendingInop.resolve(true); G._pendingInop = null; }
+}
+function cancelInop() {
+  document.getElementById('inopDialog').classList.remove('show');
+  if (G._pendingInop) { G._pendingInop.resolve(false); G._pendingInop = null; }
+}
+
+// ===== 結果フラッシュ =====
+let _flashTimer = null;
+function showFlash(type, msg) {
+  const el = document.getElementById('resultFlash');
+  el.className = type;
+  el.textContent = msg;
+  el.style.display = 'block';
+  if (_flashTimer) clearTimeout(_flashTimer);
+  _flashTimer = setTimeout(() => { el.style.display = 'none'; }, 2500);
+}
+
+// ===== 最近のチェック =====
+function addRecent(name, type) {
+  const now = new Date();
+  const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  G.recentChecks.unshift({ name, type, ts });
+  if (G.recentChecks.length > 30) G.recentChecks.pop();
+  renderRecent();
+}
+function renderRecent() {
+  const html = G.recentChecks.map(r =>
+    `<div class="r-row">
+      <span class="r-ts">${r.ts}</span>
+      <span class="r-name">${esc(r.name)}</span>
+      <span class="r-tag ${r.type === 'ok' ? 'tag-ok' : 'tag-undo'}">${r.type === 'ok' ? '✓' : '取消'}</span>
+    </div>`
+  ).join('') || '<div style="color:var(--muted); padding:20px 16px; font-size:14px;">チェック待機中</div>';
+  document.getElementById('recentList').innerHTML = html;
+}
+
+// ===== ステータスバー =====
+function updateStatusBar() {
+  const op = G.operator || '未選択';
+  document.getElementById('sbOperator').textContent = op;
+  document.getElementById('sbOperator').className = 'sb-val' + (G.operator ? '' : ' none');
+  document.getElementById('sbCheckpoint').textContent = G.cpName || '未選択';
+  document.getElementById('sbCheckpoint').className = 'sb-val' + (G.cpName ? '' : ' none');
+  document.getElementById('sbCount').textContent = `${G.checkCount}件`;
+  document.getElementById('bbOperator').textContent = G.operator || '作業者';
+  document.getElementById('bbEvent').textContent = G.eventName || 'イベント';
+  const cpEl = document.getElementById('bbCp');
+  cpEl.textContent = G.cpName || 'CP未選択';
+  cpEl.style.color = G.cpName ? '' : 'var(--muted)';
+}
+
+// ===== 設定オーバーレイ =====
+function openSettings(section) {
+  const title = document.getElementById('settingsTitle');
+  const body  = document.getElementById('settingsBody');
+  if (section === 'operator') {
+    title.textContent = '作業者を選択';
+    body.innerHTML = `<div class="op-grid">${
+      G.operators.map(op =>
+        `<button class="op-btn ${op.name === G.operator ? 'active' : ''}" onclick="selectOperator('${esc(op.name)}')">${esc(op.name)}</button>`
+      ).join('')
+    }</div>`;
+  } else if (section === 'event') {
+    title.textContent = 'イベントを選択';
+    body.innerHTML = `
+      <select onchange="selectEvent(this.value)">
+        <option value="">-- 単発モード --</option>
+        ${G.events.filter(e => !e.archived_at).map(e =>
+          `<option value="${esc(e.id)}" ${e.id === G.eventId ? 'selected' : ''}>${esc(e.name)}</option>`
+        ).join('')}
+      </select>
+      <div id="cpSection" style="margin-top:16px; ${G.eventId ? '' : 'display:none'}">
+        <div class="sect-label">チェックポイント</div>
+        <div class="cp-list" id="cpList"></div>
+      </div>`;
+    if (G.eventId) renderCpList();
+  }
+  document.getElementById('settingsOverlay').classList.add('show');
+}
+function closeSettings() {
+  document.getElementById('settingsOverlay').classList.remove('show');
+}
+function selectOperator(name) {
+  G.operator = name; updateStatusBar(); closeSettings();
+}
+async function selectEvent(eventId) {
+  G.eventId   = eventId;
+  G.eventName = G.events.find(e => e.id === eventId)?.name || '';
+  G.cpId = ''; G.cpName = '';
+  G.eventItems = []; G.checkStatus = [];
+  updateStatusBar();
+  document.getElementById('cpSection').style.display = eventId ? '' : 'none';
+  if (eventId) renderCpList();
+}
+async function renderCpList() {
+  const data = await apiFetch(`/api/events/${G.eventId}/checkpoints`);
+  const html = (data || []).map(cp => {
+    const dir = cp.direction === '発' ? 'depart' : 'arrive';
+    return `<button class="cp-btn ${dir}${cp.id === G.cpId ? ' active' : ''}"
+                    onclick="selectCp('${esc(cp.id)}','${esc(cp.name)}','${esc(cp.direction)}')">
+      <span>${esc(cp.name)}</span>
+      <span class="cp-dir">${esc(cp.direction)}</span>
+    </button>`;
+  }).join('');
+  const el = document.getElementById('cpList');
+  if (el) el.innerHTML = html || '<div style="color:var(--muted);">CPなし</div>';
+}
+function selectCp(id, name, direction) {
+  G.cpId = id; G.cpName = name;
+  G.eventItems = []; G.checkStatus = [];
+  updateStatusBar(); closeSettings();
+}
+
+// ===== 運用タブ =====
+let _currentTab = 'scan';
+
+function showTab(tab) {
+  _currentTab = tab;
+  document.getElementById('tab-scan').style.display = tab === 'scan' ? 'flex' : 'none';
+  document.getElementById('tab-ops').style.display  = tab === 'ops'  ? 'flex' : 'none';
+  document.getElementById('bnav-scan').classList.toggle('active', tab === 'scan');
+  document.getElementById('bnav-ops').classList.toggle('active',  tab === 'ops');
+  if (tab === 'ops') {
+    const sel = document.getElementById('opsEventSel');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">-- 選択 --</option>' +
+      G.events.filter(e => !e.archived_at).map(e =>
+        `<option value="${esc(e.id)}"${e.id === cur ? ' selected' : ''}>${esc(e.name)}</option>`
+      ).join('');
+    renderOpsLocations();
+  }
+}
+
+async function opsSelectEvent() {
+  const evId = document.getElementById('opsEventSel').value;
+  if (!evId) {
+    document.getElementById('opsProgress').style.display = 'none';
+    document.getElementById('opsCpList').innerHTML = '';
+    return;
+  }
+  const [items, status, cps] = await Promise.all([
+    apiFetch(`/api/events/${evId}/items`),
+    apiFetch(`/api/events/${evId}/check`),
+    apiFetch(`/api/events/${evId}/checkpoints`),
+  ]);
+  const eqItems  = (items  || []).filter(i => i.item_type === 'equipment');
+  const checkMap = {};
+  (status || []).forEach(cs => {
+    if (!checkMap[cs.checkpoint_id]) checkMap[cs.checkpoint_id] = {};
+    if (cs.checked) checkMap[cs.checkpoint_id][cs.event_item_id] = true;
+  });
+
+  const total = (cps || []).length * eqItems.length;
+  let done = 0;
+  (cps || []).forEach(cp => {
+    eqItems.forEach(ei => {
+      if (checkMap[cp.id] && checkMap[cp.id][ei.id]) done++;
+    });
+  });
+  const pct = total > 0 ? Math.round(done / total * 100) : 0;
+  const color = pct === 100 ? 'var(--ok)' : pct > 50 ? 'var(--blue)' : 'var(--warn)';
+  const ev = G.events.find(e => e.id === evId);
+  document.getElementById('opsProgressContent').innerHTML = `
+    <div style="font-weight:bold; margin-bottom:4px;">${esc(ev?.name || evId)}</div>
+    <div class="prog-bar-wrap"><div class="prog-bar-fill" style="width:${Math.max(pct,2)}%;background:${color};"></div></div>
+    <div class="prog-text">${pct}% (${done}/${total}件)</div>`;
+  document.getElementById('opsProgress').style.display = '';
+
+  const html = (cps || []).map(cp => {
+    const cpDone = eqItems.filter(ei => checkMap[cp.id] && checkMap[cp.id][ei.id]).length;
+    const cpPct  = eqItems.length > 0 ? Math.round(cpDone / eqItems.length * 100) : 0;
+    const cpColor = cpPct === 100 ? 'var(--ok)' : cpPct > 50 ? 'var(--blue)' : 'var(--warn)';
+    const dirStyle = cp.direction === '発' ? 'color:var(--warn)' : 'color:var(--ok)';
+    return `<div class="ops-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+        <span style="font-weight:bold;">${esc(cp.name)}</span>
+        <span style="font-size:12px; ${dirStyle}">${esc(cp.direction || '')}</span>
+      </div>
+      <div class="prog-bar-wrap"><div class="prog-bar-fill" style="width:${Math.max(cpPct,2)}%;background:${cpColor};"></div></div>
+      <div class="prog-text">${cpDone}/${eqItems.length}件</div>
+    </div>`;
+  }).join('');
+  document.getElementById('opsCpList').innerHTML = html;
+}
+
+function renderOpsLocations() {
+  const q = (document.getElementById('opsLocSearch')?.value || '').toLowerCase();
+  const locMap = Object.fromEntries(G.locations.map(l => [l.id, l.name]));
+  const groups = {};
+  G.equipment.forEach(eq => {
+    if (q && !(eq.name || '').toLowerCase().includes(q)) return;
+    const loc = locMap[eq.current_loc] || eq.current_loc || '不明';
+    if (!groups[loc]) groups[loc] = [];
+    groups[loc].push(eq);
+  });
+  const html = Object.entries(groups).map(([loc, eqs]) =>
+    `<div class="loc-group-m">
+      <div class="loc-group-hd" onclick="const b=this.nextElementSibling; b.style.display=b.style.display==='flex'?'none':'flex'">
+        <span class="lgn">📍 ${esc(loc)}</span>
+        <span class="loc-cnt">${eqs.length}件</span>
+      </div>
+      <div class="loc-items" style="display:none;">${eqs.map(eq => `<span class="eq-chip-m">${esc(eq.name)}</span>`).join('')}</div>
+    </div>`
+  ).join('') || '<div style="color:var(--muted); padding:8px 0;">データなし</div>';
+  document.getElementById('opsLocView').innerHTML = html;
+}
+
+// ===== ユーティリティ =====
+async function apiFetch(path, method = 'GET', body = null) {
+  try {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body) opts.body = JSON.stringify(body);
+    const res = await fetch(API + path, opts);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch { return null; }
+}
+function beep(freq, type, duration) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.3, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    o.start(ctx.currentTime); o.stop(ctx.currentTime + duration);
+  } catch {}
+}
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>
