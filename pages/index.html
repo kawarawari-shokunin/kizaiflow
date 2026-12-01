@@ -410,7 +410,52 @@ window.onload = async function() {
 
   document.getElementById('loadOverlay').style.display = 'none';
   document.getElementById('loadingDot').classList.add('ok');
+  setupHidScanner();
 };
+
+// ===== HIDスキャナ（キーボード入力速度で判定） =====
+let _hidBuf = '', _hidLastKey = 0;
+const HID_MS = 50;
+
+function setupHidScanner() {
+  document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (document.getElementById('inopDialog').classList.contains('show')) return;
+
+    const now = Date.now();
+    if (e.key === 'Enter') {
+      if (_hidBuf && (now - _hidLastKey) < HID_MS * 3) {
+        handleHidScan(_hidBuf);
+      }
+      _hidBuf = '';
+      return;
+    }
+    if (e.key.length === 1) { _hidBuf += e.key; _hidLastKey = now; }
+  });
+}
+
+async function handleHidScan(barcode) {
+  const result = await apiFetch(`/api/scan/${encodeURIComponent(barcode)}`);
+  if (!result || result.type === 'unknown') {
+    showFlash('ng', `未登録: ${barcode}`);
+    return;
+  }
+  if (result.type !== 'equipment') return;
+  const eq = result.data;
+
+  // チェックリストタブでイベント選択済みの場合はトグルチェック
+  if (G.selectedEventId && G.selectedCpId) {
+    const ei = G.eventItems.find(i => i.item_id === eq.id);
+    if (!ei) { showFlash('warn', `${eq.name} — このイベントに未登録`); return; }
+    await toggleCheck(ei.id);
+    return;
+  }
+
+  // 未選択時はフラッシュのみ
+  if (!G.selectedEventId) showFlash('warn', `${eq.name} — イベント未選択`);
+  else showFlash('warn', `${eq.name} — CPを選択してください`);
+}
 
 // ===== タブ切替 =====
 const TABS = ['checklist','location','ops','event','admin'];

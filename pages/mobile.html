@@ -388,7 +388,43 @@ window.onload = async function() {
   G.events    = data.events    || [];
   G.operators = data.operators || [];
   updateStatusBar();
+  setupHidScanner();
 };
+
+// ===== HIDスキャナ（キーボード入力速度で判定） =====
+let _hidBuf = '', _hidLastKey = 0;
+const HID_MS = 50;
+
+function setupHidScanner() {
+  document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (document.getElementById('inopDialog').classList.contains('show')) return;
+    if (document.getElementById('cameraOverlay').classList.contains('show')) return;
+
+    const now = Date.now();
+    if (e.key === 'Enter') {
+      if (_hidBuf && (now - _hidLastKey) < HID_MS * 3) {
+        handleHidScan(_hidBuf);
+      }
+      _hidBuf = '';
+      return;
+    }
+    if (e.key.length === 1) { _hidBuf += e.key; _hidLastKey = now; }
+  });
+}
+
+async function handleHidScan(barcode) {
+  const result = await apiFetch(`/api/scan/${encodeURIComponent(barcode)}`);
+  if (!result || result.type === 'unknown') {
+    showFlash('ng', `未登録: ${barcode}`);
+    addRecent(barcode, 'ng');
+    return;
+  }
+  if (result.type === 'equipment') {
+    await processCheck(result.data);
+  }
+}
 
 // ===== 検索サジェスト =====
 function updateSuggest() {
