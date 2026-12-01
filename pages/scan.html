@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>TBA Manager - スキャン</title>
+<title>KizaiFlow - スキャン</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 :root {
@@ -165,6 +165,44 @@ select {
 .cp-btn.active.depart { background: #7f1d1d; color: #fff; border-color: var(--ng); }
 .cp-btn.active.arrive { background: #14532d; color: #fff; border-color: var(--ok); }
 .cp-dir { font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(255,255,255,0.1); }
+
+/* 手動チェックオーバーレイ */
+#manualOverlay {
+  display: none; position: fixed; inset: 0; z-index: 100;
+  background: var(--bg); flex-direction: column; overflow: hidden;
+}
+#manualOverlay.show { display: flex; }
+.manual-header {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; background: var(--bg2);
+  border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+#manualSearch {
+  flex: 1; padding: 12px 14px; background: var(--bg3); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; font-size: 16px;
+  min-height: 48px; outline: none;
+}
+#manualSearch:focus { border-color: var(--blue); }
+#manualClose {
+  font-size: 22px; padding: 10px; border: none; background: transparent;
+  color: var(--muted); cursor: pointer; min-width: 48px; min-height: 48px; flex-shrink: 0;
+}
+#manualList { flex: 1; overflow-y: auto; }
+.eq-row {
+  display: flex; align-items: center; padding: 14px 16px;
+  border-bottom: 1px solid var(--border); gap: 12px; cursor: pointer;
+  min-height: 64px; background: var(--bg);
+}
+.eq-row:active { background: var(--bg3); }
+.eq-row.inop    { opacity: 0.6; }
+.eq-info { flex: 1; min-width: 0; }
+.eq-name { font-size: 16px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eq-sub  { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.eq-status { flex-shrink: 0; font-size: 11px; padding: 3px 10px; border-radius: 10px; }
+.eq-status.ok   { background: var(--ok-bg);   color: var(--ok); }
+.eq-status.inop { background: var(--ng-bg);   color: var(--ng); }
+.eq-status.box  { background: rgba(59,130,246,0.15); color: var(--blue); }
+.eq-no-result { color: var(--muted); text-align: center; padding: 40px 20px; font-size: 15px; }
 </style>
 </head>
 <body>
@@ -209,6 +247,10 @@ select {
     <span class="bb-icon">📍</span>
     <span class="bb-btn-label none" id="bbCpLabel">CP未選択</span>
   </button>
+  <button class="bb-btn" onclick="openManual()">
+    <span class="bb-icon">✋</span>
+    <span class="bb-btn-label">手動</span>
+  </button>
   <button class="bb-btn" onclick="openSettings('camera')">
     <span class="bb-icon">📷</span>
     <span class="bb-btn-label">カメラ</span>
@@ -248,6 +290,16 @@ select {
   </div>
 </div>
 
+<!-- 手動チェックオーバーレイ -->
+<div id="manualOverlay">
+  <div class="manual-header">
+    <input id="manualSearch" type="search" placeholder="機材名・バーコードで検索..." autocomplete="off"
+           oninput="renderManualList()" />
+    <button id="manualClose" onclick="closeManual()">✕</button>
+  </div>
+  <div id="manualList"></div>
+</div>
+
 <!-- 設定オーバーレイ -->
 <div id="settingsOverlay">
   <div class="settings-header">
@@ -263,6 +315,8 @@ const API = '';  // 同一オリジン。開発時は 'http://localhost:8787' �
 const G = {
   operators: [],
   events: [],
+  equipment: [],   // 全機材キャッシュ（手動チェック用）
+  locations: [],
   operator: '',
   eventId: '',
   eventName: '',
@@ -282,6 +336,8 @@ window.onload = async function() {
   const data = await apiFetch('/api/init');
   G.operators = data.operators || [];
   G.events    = data.events    || [];
+  G.equipment = data.equipment || [];
+  G.locations = data.locations || [];
   renderBottomBar();
   setupHidScanner();
 };
@@ -564,6 +620,67 @@ function selectCp(id, name, direction) {
   updateStatusBar();
   renderBottomBar();
   closeSettings();
+}
+
+// ===== 手動チェック =====
+function openManual() {
+  document.getElementById('manualOverlay').classList.add('show');
+  document.getElementById('manualSearch').value = '';
+  renderManualList();
+  setTimeout(() => document.getElementById('manualSearch').focus(), 100);
+}
+function closeManual() {
+  document.getElementById('manualOverlay').classList.remove('show');
+}
+function renderManualList() {
+  const q = document.getElementById('manualSearch').value.trim().toLowerCase();
+  const locMap = Object.fromEntries(G.locations.map(l => [l.id, l.name]));
+
+  let list = G.equipment;
+  if (q) {
+    list = list.filter(eq =>
+      (eq.name  || '').toLowerCase().includes(q) ||
+      (eq.barcode || '').toLowerCase().includes(q) ||
+      (eq.id    || '').toLowerCase().includes(q)
+    );
+  }
+
+  if (!list.length) {
+    document.getElementById('manualList').innerHTML =
+      `<div class="eq-no-result">該当する機材がありません</div>`;
+    return;
+  }
+
+  document.getElementById('manualList').innerHTML = list.map(eq => {
+    const locName = locMap[eq.current_loc] || eq.current_loc || '不明';
+    let statusHtml = '';
+    if (eq.inop) {
+      statusHtml = `<span class="eq-status inop">故障</span>`;
+    } else if (eq.category === 'コンテナ') {
+      statusHtml = `<span class="eq-status box">コンテナ</span>`;
+    }
+    return `<div class="eq-row${eq.inop ? ' inop' : ''}" onclick="manualCheck('${esc(eq.id)}')">
+      <div class="eq-info">
+        <div class="eq-name">${esc(eq.name)}</div>
+        <div class="eq-sub">${esc(locName)}${eq.barcode ? ' · ' + esc(eq.barcode) : ''}</div>
+      </div>
+      ${statusHtml}
+    </div>`;
+  }).join('');
+}
+async function manualCheck(eqId) {
+  const eq = G.equipment.find(e => e.id === eqId);
+  if (!eq) return;
+  closeManual();
+
+  // コンテナ内の場合は親情報を取得
+  let container = null;
+  if (eq.parent_id) {
+    container = G.equipment.find(e => e.id === eq.parent_id) || null;
+    if (container) container = { id: container.id, name: container.name };
+  }
+
+  await handleEquipmentScan(eq, container);
 }
 
 // ===== ユーティリティ =====
