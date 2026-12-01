@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#1a1a2e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="KizaiFlow Driver">
+<link rel="manifest" href="/driver-manifest.json">
+<title>KizaiFlow 輸送担当</title>
+<style>
+html { font-size: clamp(15px, 4.5vw, 22px); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, sans-serif; background: #1a1a2e; color: #eee;
+       min-height: 100dvh; padding: 0.75rem; padding-bottom: calc(0.75rem + env(safe-area-inset-bottom)); }
+
+.header { background: #16213e; border-radius: 0.75rem; padding: 0.875rem 1.1rem;
+          display: flex; justify-content: space-between; align-items: center;
+          margin-bottom: 0.75rem; }
+.header h1 { font-size: 1.2rem; font-weight: bold; }
+.header-right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #888; display: inline-block; margin-right: 5px; }
+.sync-dot.ok   { background: #2ecc71; animation: pulse 2s infinite; }
+.sync-dot.err  { background: #e74c3c; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+.section { background: #16213e; border-radius: 0.75rem; padding: 1rem 1.1rem; margin-bottom: 0.75rem; }
+.section label { font-size: 0.85rem; color: #aaa; display: block; margin-bottom: 0.4rem; }
+
+select, input[type="text"] {
+  width: 100%; padding: 0.95rem 0.875rem; background: #0f3460; color: #eee;
+  border: 1px solid #334; border-radius: 0.65rem; font-size: 1rem; margin-bottom: 0.65rem;
+  -webkit-appearance: none; appearance: none;
+}
+select:last-child, input[type="text"]:last-child { margin-bottom: 0; }
+
+.toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 0.4rem 0; }
+.toggle-label { font-size: 1rem; font-weight: bold; }
+.toggle-sub { font-size: 0.85rem; color: #aaa; margin-top: 0.15rem; }
+.toggle-wrap { position: relative; width: 3.75rem; height: 2rem; flex-shrink: 0; }
+.toggle-wrap input { opacity: 0; width: 0; height: 0; }
+.toggle-slider { position: absolute; inset: 0; background: #334; border-radius: 2rem;
+                 cursor: pointer; transition: background .2s; }
+.toggle-slider:before { content: ''; position: absolute; width: 1.6rem; height: 1.6rem;
+                         left: 0.2rem; top: 0.2rem; background: #fff; border-radius: 50%;
+                         transition: transform .2s; }
+input:checked + .toggle-slider { background: #2ecc71; }
+input:checked + .toggle-slider:before { transform: translateX(1.75rem); }
+.toggle-wrap.danger input:checked + .toggle-slider { background: #f39c12; }
+
+.gps-status { margin-top: 0.75rem; padding: 0.75rem; background: #0f3460;
+              border-radius: 0.5rem; font-size: 0.85rem; }
+.gps-coords { font-family: monospace; color: #3498db; margin-bottom: 0.3rem; }
+.gps-acc    { color: #aaa; font-size: 0.78rem; margin-bottom: 0.3rem; }
+.gps-last   { color: #aaa; font-size: 0.78rem; }
+.gps-last.ok  { color: #2ecc71; }
+.gps-last.err { color: #e74c3c; }
+
+.wakelock-warn { background: rgba(243,156,18,0.15); border: 1px solid #f39c12;
+                 border-radius: 0.5rem; padding: 0.6rem 0.75rem; margin-top: 0.75rem;
+                 font-size: 0.82rem; color: #f39c12; display: none; }
+.wakelock-warn.show { display: block; }
+
+.end-btn {
+  width: 100%; padding: 1rem; background: #2c1a1a; border: 2px solid #e74c3c;
+  color: #e74c3c; border-radius: 0.75rem; font-size: 1rem; font-weight: bold;
+  cursor: pointer; margin-top: 0.5rem; min-height: 3.5rem;
+}
+
+#loadMsg { text-align: center; padding: 3.75rem 1.25rem; color: #aaa; }
+#app { display: none; }
+</style>
+</head>
+<body>
+<div id="loadMsg">読み込み中...</div>
+<div id="app">
+
+<div class="header">
+  <h1>🚛 輸送担当</h1>
+  <div class="header-right">
+    <span id="syncStatus" style="font-size:0.85rem; color:#aaa;">
+      <span class="sync-dot" id="syncDot"></span><span id="syncText">未接続</span>
+    </span>
+    <span id="appVer" style="font-size:9px; opacity:0.5;"></span>
+  </div>
+</div>
+
+<div class="section">
+  <label>イベント</label>
+  <select id="selEvent">
+    <option value="">-- イベントを選択 --</option>
+  </select>
+  <label>担当車両</label>
+  <select id="selVehicle" onchange="onVehicleChange()">
+    <option value="">-- 車両・台車を選択 --</option>
+  </select>
+  <label>作業者名</label>
+  <input type="text" id="operatorInput" placeholder="例: 田中" autocomplete="off">
+</div>
+
+<div class="section">
+  <div class="toggle-row">
+    <div>
+      <div class="toggle-label">🔄 回送中</div>
+      <div class="toggle-sub">積荷なし・回送として記録</div>
+    </div>
+    <label class="toggle-wrap danger">
+      <input type="checkbox" id="ferryToggle" onchange="onFerryChange()">
+      <span class="toggle-slider"></span>
+    </label>
+  </div>
+</div>
+
+<div class="section">
+  <div class="toggle-row">
+    <div>
+      <div class="toggle-label">📍 GPS 送信</div>
+      <div class="toggle-sub">位置情報を自動送信します</div>
+    </div>
+    <label class="toggle-wrap">
+      <input type="checkbox" id="gpsToggle" onchange="onGpsChange()">
+      <span class="toggle-slider"></span>
+    </label>
+  </div>
+
+  <div class="gps-status" id="gpsStatus" style="display:none;">
+    <div class="gps-coords" id="gpsCoords">取得中...</div>
+    <div class="gps-acc"   id="gpsAcc"></div>
+    <div class="gps-last"  id="gpsLast">未送信</div>
+    <div style="margin-top:0.5rem; font-size:0.82rem; color:#f39c12;">
+      🔋 GPS送信中はバッテリー消費が増えます。充電しながらご使用ください。
+    </div>
+  </div>
+
+  <!-- バックグラウンド維持失敗時の警告 -->
+  <div class="wakelock-warn" id="wakelockWarn">
+    ⚠️ バックグラウンド維持に失敗しました。<br>
+    画面をOFFにしないか、ホーム画面に追加して再度お試しください。
+  </div>
+</div>
+
+<button class="end-btn" id="endBtn" onclick="endSession()" style="display:none;">
+  🏁 業務終了・位置情報を削除
+</button>
+
+</div>
+
+<script>
+const API = '';
+const GPS_INTERVAL_MS = 60000;  // 1分
+
+const G = {
+  events: [], locations: [],
+  watchId: null,
+  wakeLock: null,
+  silentAudio: null,   // iOS バックグラウンド維持用
+  lat: null, lng: null, acc: null,
+  lastSentAt: 0,
+  sendTimer: null,
+};
+
+// ===== 初期化 =====
+window.onload = async function() {
+  // PWA Service Worker登録
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/driver-sw.js').catch(() => {});
+  }
+
+  const data = await apiFetch('/api/init');
+  if (!data) {
+    document.getElementById('loadMsg').textContent = '読み込みエラー';
+    return;
+  }
+  G.events    = data.events    || [];
+  G.locations = data.locations || [];
+  document.getElementById('loadMsg').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+
+  populateSelects();
+  restoreState();
+
+  // タブ復帰時に即送信（iOS対策）
+  document.addEventListener('visibilitychange', onVisibilityChange);
+};
+
+function populateSelects() {
+  const evSel = document.getElementById('selEvent');
+  evSel.innerHTML = '<option value="">-- イベントを選択 --</option>';
+  G.events.filter(e => !e.archived_at && e.status !== '完了').forEach(ev => {
+    evSel.innerHTML += `<option value="${esc(ev.id)}">${esc(ev.name)}</option>`;
+  });
+
+  const vSel = document.getElementById('selVehicle');
+  vSel.innerHTML = '<option value="">-- 車両・台車を選択 --</option>';
+  G.locations.filter(l => l.type === '機材車' || l.type === '台車').forEach(l => {
+    vSel.innerHTML += `<option value="${esc(l.id)}">${esc(l.type)}: ${esc(l.name)}</option>`;
+  });
+}
+
+// 前回の状態を復元（ページリロード対策）
+function restoreState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('driver_state') || '{}');
+    if (saved.vehicleId) document.getElementById('selVehicle').value = saved.vehicleId;
+    if (saved.eventId)   document.getElementById('selEvent').value   = saved.eventId;
+    if (saved.operator)  document.getElementById('operatorInput').value = saved.operator;
+    if (saved.ferry)     document.getElementById('ferryToggle').checked = saved.ferry;
+    if (saved.gpsOn) {
+      document.getElementById('gpsToggle').checked = true;
+      startGps();
+    }
+    onVehicleChange();
+  } catch {}
+}
+
+function saveState() {
+  try {
+    localStorage.setItem('driver_state', JSON.stringify({
+      vehicleId: document.getElementById('selVehicle').value,
+      eventId:   document.getElementById('selEvent').value,
+      operator:  document.getElementById('operatorInput').value,
+      ferry:     document.getElementById('ferryToggle').checked,
+      gpsOn:     document.getElementById('gpsToggle').checked,
+    }));
+  } catch {}
+}
+
+function onVehicleChange() {
+  const hasVehicle = !!document.getElementById('selVehicle').value;
+  document.getElementById('endBtn').style.display = hasVehicle ? '' : 'none';
+  saveState();
+}
+
+function onFerryChange() {
+  saveState();
+  // GPS送信中なら即座に更新
+  if (G.lat !== null && document.getElementById('gpsToggle').checked) sendGps();
+}
+
+// ===== GPS =====
+function onGpsChange() {
+  if (document.getElementById('gpsToggle').checked) startGps();
+  else stopGps();
+  saveState();
+}
+
+async function startGps() {
+  document.getElementById('gpsStatus').style.display = '';
+
+  if (!navigator.geolocation) {
+    document.getElementById('gpsCoords').textContent = 'GPS非対応のブラウザです';
+    return;
+  }
+
+  // Wake Lock取得（画面OFF防止）
+  await requestWakeLock();
+
+  G.watchId = navigator.geolocation.watchPosition(
+    onGpsSuccess,
+    onGpsError,
+    { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 }
+  );
+}
+
+function stopGps() {
+  if (G.watchId !== null) { navigator.geolocation.clearWatch(G.watchId); G.watchId = null; }
+  if (G.sendTimer)        { clearTimeout(G.sendTimer); G.sendTimer = null; }
+  releaseWakeLock();
+  document.getElementById('gpsStatus').style.display = 'none';
+  G.lat = null; G.lng = null; G.acc = null;
+  setSyncStatus('idle');
+}
+
+function onGpsSuccess(pos) {
+  G.lat = pos.coords.latitude;
+  G.lng = pos.coords.longitude;
+  G.acc = pos.coords.accuracy;
+
+  document.getElementById('gpsCoords').textContent =
+    `${G.lat.toFixed(5)}, ${G.lng.toFixed(5)}`;
+  document.getElementById('gpsAcc').textContent =
+    `精度: ±${Math.round(G.acc)}m`;
+
+  // 前回送信から INTERVAL 経過していたら送る
+  const now = Date.now();
+  if (now - G.lastSentAt >= GPS_INTERVAL_MS) {
+    sendGps();
+  } else if (!G.sendTimer) {
+    // 次の送信タイミングまでタイマーセット
+    const remaining = GPS_INTERVAL_MS - (now - G.lastSentAt);
+    G.sendTimer = setTimeout(() => { G.sendTimer = null; sendGps(); }, remaining);
+  }
+}
+
+function onGpsError(err) {
+  document.getElementById('gpsCoords').textContent = `GPS取得失敗: ${err.message}`;
+  setSyncStatus('err');
+}
+
+async function sendGps() {
+  const locId    = document.getElementById('selVehicle').value;
+  const operator = document.getElementById('operatorInput').value.trim();
+  if (!locId || G.lat === null) return;
+
+  const mode = document.getElementById('ferryToggle').checked ? '回送' : '積載';
+  const ok = await apiFetch(`/api/vehicles/${encodeURIComponent(locId)}/gps`, 'PUT', {
+    lat: G.lat, lng: G.lng, operator, mode,
+  });
+
+  const now = new Date();
+  const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  if (ok) {
+    G.lastSentAt = Date.now();
+    document.getElementById('gpsLast').textContent = `最終送信: ${ts} ✓`;
+    document.getElementById('gpsLast').className = 'gps-last ok';
+    setSyncStatus('ok');
+  } else {
+    document.getElementById('gpsLast').textContent = `送信失敗: ${ts}`;
+    document.getElementById('gpsLast').className = 'gps-last err';
+    setSyncStatus('err');
+  }
+}
+
+// タブ復帰時に即送信（iOSでバックグラウンドから戻ってきたとき）
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible' && G.lat !== null &&
+      document.getElementById('gpsToggle').checked) {
+    sendGps();
+    // Wake Lockが解除されていた場合は再取得
+    if (!G.wakeLock || G.wakeLock.released) requestWakeLock();
+  }
+}
+
+// ===== Wake Lock（画面OFF防止） =====
+async function requestWakeLock() {
+  if ('wakeLock' in navigator) {
+    // Android Chrome などWake Lock対応ブラウザ
+    try {
+      G.wakeLock = await navigator.wakeLock.request('screen');
+      G.wakeLock.addEventListener('release', () => {});
+    } catch {}
+  } else {
+    // iOS Safari: Wake Lock非対応 → 無音AudioContextループでバックグラウンド維持
+    startSilentAudio();
+  }
+}
+
+function releaseWakeLock() {
+  if (G.wakeLock && !G.wakeLock.released) G.wakeLock.release();
+  G.wakeLock = null;
+  stopSilentAudio();
+  document.getElementById('wakelockWarn').classList.remove('show');
+}
+
+// ===== iOS バックグラウンド維持（無音ループ） =====
+// iOSはAudioContext再生中はバックグラウンドでもJS継続動作する
+function startSilentAudio() {
+  if (G.silentAudio) return;  // 二重起動防止
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // 無音バッファ（1サンプル・22050Hz）
+    const buf = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    // gainを0にして本当に無音にする
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(0);
+    G.silentAudio = { ctx, src };
+    // 警告は出さない（無音ループで対応済みなので）
+  } catch {
+    // AudioContext起動失敗（ユーザー操作前など）→ 警告表示にフォールバック
+    document.getElementById('wakelockWarn').classList.add('show');
+  }
+}
+
+function stopSilentAudio() {
+  if (!G.silentAudio) return;
+  try {
+    G.silentAudio.src.stop();
+    G.silentAudio.ctx.close();
+  } catch {}
+  G.silentAudio = null;
+  document.getElementById('wakelockWarn').classList.remove('show');
+}
+
+// ===== 業務終了 =====
+async function endSession() {
+  const locId = document.getElementById('selVehicle').value;
+  if (!locId) return;
+  if (!confirm('業務終了します。位置情報を削除しますか？')) return;
+
+  stopGps();
+  document.getElementById('gpsToggle').checked = false;
+  await apiFetch(`/api/vehicles/${encodeURIComponent(locId)}/gps`, 'DELETE');
+
+  try { localStorage.removeItem('driver_state'); } catch {}
+  setSyncStatus('idle');
+  document.getElementById('gpsLast').textContent = '業務終了';
+  document.getElementById('gpsLast').className = 'gps-last';
+}
+
+// ===== ステータス表示 =====
+function setSyncStatus(state) {
+  const dot  = document.getElementById('syncDot');
+  const text = document.getElementById('syncText');
+  if (state === 'ok')   { dot.className = 'sync-dot ok';  text.textContent = '送信中'; }
+  if (state === 'err')  { dot.className = 'sync-dot err'; text.textContent = 'エラー'; }
+  if (state === 'idle') { dot.className = 'sync-dot';     text.textContent = '待機中'; }
+}
+
+// ===== ユーティリティ =====
+async function apiFetch(path, method = 'GET', body = null) {
+  try {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body) opts.body = JSON.stringify(body);
+    const res = await fetch(API + path, opts);
+    return res.ok ? await res.json() : null;
+  } catch { return null; }
+}
+
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>TBA Manager - スキャン</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+:root {
+  --bg:     #080c14;
+  --bg2:    #0d1220;
+  --bg3:    #111827;
+  --border: #1a2340;
+  --text:   #e2e8f0;
+  --muted:  #4a5568;
+  --ok:     #22c55e;
+  --ok-bg:  rgba(34,197,94,0.15);
+  --warn:   #f59e0b;
+  --warn-bg:rgba(245,158,11,0.15);
+  --ng:     #ef4444;
+  --ng-bg:  rgba(239,68,68,0.15);
+  --blue:   #3b82f6;
+}
+html, body { height: 100%; overflow: hidden; }
+body { font-family: sans-serif; background: var(--bg); color: var(--text);
+       display: flex; flex-direction: column; font-size: 15px; }
+
+/* ステータスバー */
+#statusBar {
+  background: var(--bg2); border-bottom: 1px solid var(--border);
+  display: flex; align-items: stretch; height: 56px; flex-shrink: 0;
+}
+.sb-item { display: flex; flex-direction: column; justify-content: center;
+           padding: 0 14px; border-right: 1px solid var(--border); min-width: 0; flex: 1; }
+.sb-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+.sb-val   { font-size: 14px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-val.none { color: #2a3a50; }
+
+/* 結果エリア */
+#main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+.result-area {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 24px; text-align: center;
+}
+.result-area.ok-bg   { background: var(--ok-bg); }
+.result-area.ng-bg   { background: var(--ng-bg); }
+.result-area.warn-bg { background: var(--warn-bg); }
+#resultIcon { font-size: 80px; line-height: 1; margin-bottom: 12px; display: none; }
+#resultName { font-size: 30px; font-weight: bold; margin-bottom: 8px; display: none; word-break: break-all; }
+#resultSub  { font-size: 16px; color: var(--muted); display: none; }
+#resultIcon.show, #resultName.show, #resultSub.show { display: block; }
+.idle-hint { color: #1e2a4a; font-size: 22px; font-weight: bold; }
+
+/* 最近のスキャン */
+.recent-strip { flex-shrink: 0; border-top: 1px solid var(--border); max-height: 130px; overflow-y: auto; }
+.r-row { display: flex; align-items: center; padding: 8px 14px; border-bottom: 1px solid #0f1625; gap: 10px; }
+.r-ts   { font-size: 11px; color: var(--muted); flex-shrink: 0; width: 52px; }
+.r-name { flex: 1; font-size: 13px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; flex-shrink: 0; }
+.badge-ok   { background: var(--ok-bg);   color: var(--ok); }
+.badge-warn { background: var(--warn-bg); color: var(--warn); }
+.badge-ng   { background: var(--ng-bg);   color: var(--ng); }
+
+/* ボトムバー */
+.bottom-bar {
+  display: flex; flex-shrink: 0; background: var(--bg2);
+  border-top: 1px solid var(--border); height: 72px; align-items: stretch;
+}
+.bb-btn {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; border: none; background: transparent; color: var(--muted);
+  font-size: 11px; cursor: pointer; border-right: 1px solid var(--border);
+  padding: 0 8px; min-width: 0;
+}
+.bb-btn:last-child { border-right: none; }
+.bb-btn .bb-icon { font-size: 24px; }
+.bb-btn.active { color: var(--blue); }
+.bb-btn-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+/* unpackダイアログ */
+#unpackDialog {
+  display: none; position: fixed; inset: 0; z-index: 200;
+  background: rgba(0,0,0,0.85); align-items: center; justify-content: center;
+}
+#unpackDialog.show { display: flex; }
+#unpackBox {
+  background: var(--bg2); border: 2px solid var(--warn); border-radius: 16px;
+  padding: 28px 24px; max-width: 400px; width: 92%; text-align: center;
+}
+.ud-icon  { font-size: 48px; margin-bottom: 10px; }
+.ud-title { font-size: 18px; font-weight: bold; color: var(--warn); margin-bottom: 8px; }
+.ud-container { font-size: 15px; color: var(--muted); margin-bottom: 6px; }
+.ud-item  { font-size: 20px; font-weight: bold; margin-bottom: 20px; }
+.ud-btns  { display: flex; flex-direction: column; gap: 10px; }
+.ud-btn   {
+  width: 100%; padding: 18px; border: none; border-radius: 10px;
+  font-size: 16px; font-weight: bold; cursor: pointer; min-height: 60px;
+}
+.ud-btn-unpack  { background: #92400e; color: var(--warn); border: 1px solid var(--warn); }
+.ud-btn-keep    { background: #14532d; color: var(--ok);  border: 1px solid var(--ok); }
+.ud-btn-cancel  { background: #1a1a2a; color: var(--muted); border: 1px solid var(--border); }
+
+/* inopダイアログ */
+#inopDialog {
+  display: none; position: fixed; inset: 0; z-index: 200;
+  background: rgba(0,0,0,0.85); align-items: center; justify-content: center;
+}
+#inopDialog.show { display: flex; }
+#inopBox {
+  background: #110000; border: 3px solid var(--ng); border-radius: 16px;
+  padding: 32px 24px; max-width: 400px; width: 92%; text-align: center;
+}
+.id-icon  { font-size: 48px; margin-bottom: 10px; }
+.id-title { font-size: 20px; font-weight: bold; color: var(--ng); margin-bottom: 8px; }
+.id-name  { font-size: 18px; margin-bottom: 6px; }
+.id-note  { font-size: 13px; color: var(--warn); margin-bottom: 20px; min-height: 1.2em; }
+.id-btn   { display: block; width: 100%; padding: 18px; border: none; border-radius: 10px;
+            font-size: 16px; font-weight: bold; margin-top: 10px; cursor: pointer; min-height: 60px; }
+.id-btn-go { background: #991b1b; color: #fff; }
+.id-btn-no { background: #1a1a2a; color: var(--muted); border: 1px solid var(--border); }
+
+/* 設定オーバーレイ */
+#settingsOverlay {
+  display: none; position: fixed; inset: 0; z-index: 100;
+  background: var(--bg); flex-direction: column; overflow: hidden;
+}
+#settingsOverlay.show { display: flex; }
+.settings-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 16px; height: 56px; background: var(--bg2);
+  border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.settings-title { font-size: 17px; font-weight: bold; }
+#settingsClose {
+  font-size: 22px; padding: 12px; border: none; background: transparent;
+  color: var(--muted); cursor: pointer; line-height: 1; min-width: 48px; min-height: 48px;
+}
+.settings-body { flex: 1; overflow-y: auto; padding: 16px; }
+.sect-label {
+  font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px;
+  margin-bottom: 8px; margin-top: 20px; padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.sect-label:first-child { margin-top: 0; }
+.op-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 10px; }
+.op-btn {
+  padding: 18px 8px; border-radius: 10px; border: 2px solid var(--border);
+  background: var(--bg3); color: var(--muted); font-size: 15px; font-weight: bold;
+  cursor: pointer; text-align: center; min-height: 60px;
+}
+.op-btn.active { border-color: var(--blue); background: rgba(59,130,246,0.12); color: #fff; }
+select {
+  width: 100%; padding: 16px 12px; background: var(--bg3); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; font-size: 15px;
+  -webkit-appearance: none; appearance: none; min-height: 56px;
+}
+.cp-list { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.cp-btn {
+  width: 100%; padding: 18px 16px; border-radius: 8px; font-size: 15px; font-weight: bold;
+  cursor: pointer; border: 2px solid; text-align: left; background: transparent;
+  display: flex; justify-content: space-between; align-items: center; min-height: 60px;
+}
+.cp-btn.depart        { border-color: #7f1d1d; color: #f87171; }
+.cp-btn.arrive        { border-color: #14532d; color: #4ade80; }
+.cp-btn.active.depart { background: #7f1d1d; color: #fff; border-color: var(--ng); }
+.cp-btn.active.arrive { background: #14532d; color: #fff; border-color: var(--ok); }
+.cp-dir { font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(255,255,255,0.1); }
+</style>
+</head>
+<body>
+
+<!-- ステータスバー -->
+<div id="statusBar">
+  <div class="sb-item">
+    <span class="sb-label">作業者</span>
+    <span class="sb-val none" id="sbOperator">未選択</span>
+  </div>
+  <div class="sb-item">
+    <span class="sb-label">チェックポイント</span>
+    <span class="sb-val none" id="sbCheckpoint">未選択</span>
+  </div>
+  <div class="sb-item" style="flex:0 0 auto; padding:0 12px; align-items:flex-end; justify-content:center;">
+    <span class="sb-val" id="sbCount">0件</span>
+  </div>
+</div>
+
+<!-- メイン -->
+<div id="main">
+  <div class="result-area" id="resultArea">
+    <div class="idle-hint" id="idleHint">スキャン待機中</div>
+    <div id="resultIcon"></div>
+    <div id="resultName"></div>
+    <div id="resultSub"></div>
+  </div>
+  <div class="recent-strip"><div id="recentList"></div></div>
+</div>
+
+<!-- ボトムバー（大きめタッチターゲット） -->
+<div class="bottom-bar">
+  <button class="bb-btn" id="btnOperator" onclick="openSettings('operator')">
+    <span class="bb-icon">👤</span>
+    <span class="bb-btn-label" id="bbOperatorLabel">作業者</span>
+  </button>
+  <button class="bb-btn" id="btnEvent" onclick="openSettings('event')">
+    <span class="bb-icon">📋</span>
+    <span class="bb-btn-label" id="bbEventLabel">イベント</span>
+  </button>
+  <button class="bb-btn" id="btnCp" onclick="openSettings('cp')">
+    <span class="bb-icon">📍</span>
+    <span class="bb-btn-label none" id="bbCpLabel">CP未選択</span>
+  </button>
+  <button class="bb-btn" onclick="openSettings('camera')">
+    <span class="bb-icon">📷</span>
+    <span class="bb-btn-label">カメラ</span>
+  </button>
+</div>
+
+<!-- コンテナ内確認ダイアログ（unpack確認） -->
+<div id="unpackDialog">
+  <div id="unpackBox">
+    <div class="ud-icon">📦</div>
+    <div class="ud-title">コンテナ内の機材です</div>
+    <div class="ud-container" id="udContainer"></div>
+    <div class="ud-item" id="udItem"></div>
+    <div class="ud-btns">
+      <button class="ud-btn ud-btn-unpack" onclick="confirmUnpack()">
+        取り出してチェック
+      </button>
+      <button class="ud-btn ud-btn-keep" onclick="keepInContainer()">
+        コンテナ内のままチェック
+      </button>
+      <button class="ud-btn ud-btn-cancel" onclick="cancelUnpackDialog()">
+        キャンセル
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- 故障・不可ダイアログ -->
+<div id="inopDialog">
+  <div id="inopBox">
+    <div class="id-icon">⚠️</div>
+    <div class="id-title">故障・使用不可</div>
+    <div class="id-name" id="inopName"></div>
+    <div class="id-note" id="inopNote"></div>
+    <button class="id-btn id-btn-go" onclick="continueInop()">このまま続行</button>
+    <button class="id-btn id-btn-no" onclick="cancelInop()">キャンセル</button>
+  </div>
+</div>
+
+<!-- 設定オーバーレイ -->
+<div id="settingsOverlay">
+  <div class="settings-header">
+    <span class="settings-title" id="settingsTitle">設定</span>
+    <button id="settingsClose" onclick="closeSettings()">✕</button>
+  </div>
+  <div class="settings-body" id="settingsBody"></div>
+</div>
+
+<script>
+const API = '';  // 同一オリジン。開発時は 'http://localhost:8787' など
+
+const G = {
+  operators: [],
+  events: [],
+  operator: '',
+  eventId: '',
+  eventName: '',
+  cpId: '',
+  cpName: '',
+  cpDirection: '',
+  scanCount: 0,
+  recentScans: [],
+  // unpackダイアログ保留中データ
+  _pendingUnpack: null,  // { eq, container, resolve }
+  // inopダイアログ保留中データ
+  _pendingInop: null,
+};
+
+// ===== 初期化 =====
+window.onload = async function() {
+  const data = await apiFetch('/api/init');
+  G.operators = data.operators || [];
+  G.events    = data.events    || [];
+  renderBottomBar();
+  setupHidScanner();
+};
+
+// ===== HIDスキャナ（document-levelキーリスナー） =====
+// フォーカス不要。入力速度でHID/手入力を判別。
+let _scanBuf = '';
+let _scanLastKey = 0;
+const HID_THRESHOLD_MS = 50;  // この間隔以下の連続入力をスキャナと判定
+
+function setupHidScanner() {
+  document.addEventListener('keydown', (e) => {
+    // テキスト入力中はスキャナ入力をスキップ（設定オーバーレイ内のinput/selectへの入力を妨げない）
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    // ダイアログ表示中はスキャン受け付けない
+    if (document.getElementById('unpackDialog').classList.contains('show')) return;
+    if (document.getElementById('inopDialog').classList.contains('show')) return;
+
+    const now = Date.now();
+    if (e.key === 'Enter') {
+      if (_scanBuf) {
+        const elapsed = now - _scanLastKey;
+        // Enterまでの最終キー間隔がHID閾値以内 → スキャナ入力として処理
+        if (elapsed < HID_THRESHOLD_MS * 3) {
+          handleScan(_scanBuf);
+        }
+        _scanBuf = '';
+      }
+      return;
+    }
+    if (e.key.length === 1) {
+      _scanBuf += e.key;
+      _scanLastKey = now;
+    }
+  });
+}
+
+// ===== スキャン処理 =====
+async function handleScan(barcode) {
+  if (!barcode) return;
+
+  const result = await apiFetch(`/api/scan/${encodeURIComponent(barcode)}`);
+  if (!result || result.type === 'unknown') {
+    showResult('ng', '×', '未登録', barcode);
+    return;
+  }
+
+  if (result.type === 'equipment') {
+    await handleEquipmentScan(result.data, result.container);
+  } else if (result.type === 'location') {
+    // 拠点スキャン（将来: 現在地更新など）
+    showResult('ok', '📍', result.data.name, result.data.type);
+  } else if (result.type === 'consumable') {
+    showResult('ok', '📦', result.data.name, '消耗品');
+  }
+}
+
+async function handleEquipmentScan(eq, container) {
+  // 故障チェック
+  if (eq.inop) {
+    await showInopDialog(eq);
+    // ダイアログで「続行」を選んだ場合のみ処理継続（Promiseで待機）
+    const proceed = await waitInopDialog(eq);
+    if (!proceed) return;
+  }
+
+  // コンテナ内機材チェック: 親コンテナがある場合はダイアログ表示
+  if (container) {
+    const action = await showUnpackDialog(eq, container);
+    // action: 'unpack' | 'keep' | 'cancel'
+    if (action === 'cancel') return;
+    if (action === 'unpack') {
+      await apiFetch(`/api/equipment/${eq.id}/unpack`, 'POST', { operator: G.operator });
+      eq = { ...eq, parent_id: null };  // ローカル更新
+    }
+    // 'keep' はparent_idそのままでチェックだけ進める
+  }
+
+  // コンテナスキャン: 中身を一括チェック
+  if (eq.category === 'コンテナ') {
+    if (!G.eventId || !G.cpId) {
+      showResult('warn', '!', eq.name, 'イベント・CPを選択してください');
+      openSettings('event');
+      return;
+    }
+    const res = await apiFetch(`/api/equipment/${eq.id}/container-check`, 'POST', {
+      event_id: G.eventId,
+      checkpoint_id: G.cpId,
+      operator: G.operator,
+    });
+    showResult('ok', '📦', eq.name, `${res.checked}件 一括チェック`);
+    addRecent(eq.name, 'ok', `${res.checked}件`);
+    G.scanCount += res.checked;
+    updateStatusBar();
+    return;
+  }
+
+  // 通常機材チェック
+  if (!G.eventId || !G.cpId) {
+    showResult('warn', '!', eq.name, 'イベント・CPを選択してください');
+    openSettings('event');
+    return;
+  }
+  await apiFetch(`/api/events/${G.eventId}/check`, 'PUT', {
+    // event_item_id はスキャン結果から特定する必要がある（未実装: TODO）
+    checkpoint_id: G.cpId,
+    checked: true,
+    operator: G.operator,
+  });
+  showResult('ok', '✓', eq.name, G.cpName);
+  addRecent(eq.name, 'ok', G.cpName);
+  G.scanCount++;
+  updateStatusBar();
+}
+
+// ===== unpackダイアログ（Promise化） =====
+function showUnpackDialog(eq, container) {
+  return new Promise((resolve) => {
+    document.getElementById('udContainer').textContent = `📦 ${container.name} の中にあります`;
+    document.getElementById('udItem').textContent = eq.name;
+    document.getElementById('unpackDialog').classList.add('show');
+    G._pendingUnpack = { resolve };
+  });
+}
+function confirmUnpack()      { closeUnpackDialog('unpack'); }
+function keepInContainer()    { closeUnpackDialog('keep'); }
+function cancelUnpackDialog() { closeUnpackDialog('cancel'); }
+function closeUnpackDialog(action) {
+  document.getElementById('unpackDialog').classList.remove('show');
+  if (G._pendingUnpack) { G._pendingUnpack.resolve(action); G._pendingUnpack = null; }
+}
+
+// ===== inopダイアログ（Promise化） =====
+function showInopDialog(eq) {
+  document.getElementById('inopName').textContent = eq.name;
+  document.getElementById('inopNote').textContent = eq.note || '';
+  document.getElementById('inopDialog').classList.add('show');
+}
+function waitInopDialog(eq) {
+  return new Promise((resolve) => { G._pendingInop = { resolve }; });
+}
+function continueInop() {
+  document.getElementById('inopDialog').classList.remove('show');
+  if (G._pendingInop) { G._pendingInop.resolve(true);  G._pendingInop = null; }
+}
+function cancelInop() {
+  document.getElementById('inopDialog').classList.remove('show');
+  if (G._pendingInop) { G._pendingInop.resolve(false); G._pendingInop = null; }
+}
+
+// ===== 結果表示 =====
+let _flashTimer = null;
+function showResult(type, icon, name, sub) {
+  if (type === 'ok') beep(1200, 'sine', 0.15);
+  else if (type === 'ng') { beep(440, 'square', 0.15); setTimeout(() => beep(440, 'square', 0.15), 180); }
+  const area = document.getElementById('resultArea');
+  document.getElementById('idleHint').style.display = 'none';
+  document.getElementById('resultIcon').textContent = icon;
+  document.getElementById('resultName').textContent = name;
+  document.getElementById('resultSub').textContent  = sub || '';
+  document.getElementById('resultIcon').className = 'show';
+  document.getElementById('resultName').className = 'show';
+  document.getElementById('resultSub').className  = 'show';
+  area.className = 'result-area ' + (type === 'ok' ? 'ok-bg' : type === 'ng' ? 'ng-bg' : 'warn-bg');
+  if (_flashTimer) clearTimeout(_flashTimer);
+  _flashTimer = setTimeout(() => {
+    area.className = 'result-area';
+    document.getElementById('resultIcon').className = '';
+    document.getElementById('resultName').className = '';
+    document.getElementById('resultSub').className  = '';
+    document.getElementById('idleHint').style.display = '';
+  }, 2500);
+}
+
+// ===== 最近のスキャン =====
+function addRecent(name, type, badge) {
+  const now = new Date();
+  const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  G.recentScans.unshift({ name, type, badge, ts });
+  if (G.recentScans.length > 20) G.recentScans.pop();
+  renderRecent();
+}
+function renderRecent() {
+  const html = G.recentScans.map(s =>
+    `<div class="r-row">
+      <span class="r-ts">${s.ts}</span>
+      <span class="r-name">${esc(s.name)}</span>
+      <span class="r-badge badge-${s.type}">${esc(s.badge)}</span>
+    </div>`
+  ).join('') || '<div style="color:var(--muted); padding:10px 14px; font-size:13px;">スキャン待機中</div>';
+  document.getElementById('recentList').innerHTML = html;
+}
+
+// ===== ステータスバー =====
+function updateStatusBar() {
+  document.getElementById('sbOperator').textContent  = G.operator  || '未選択';
+  document.getElementById('sbOperator').className    = 'sb-val' + (G.operator  ? '' : ' none');
+  document.getElementById('sbCheckpoint').textContent = G.cpName   || '未選択';
+  document.getElementById('sbCheckpoint').className   = 'sb-val' + (G.cpName   ? '' : ' none');
+  document.getElementById('sbCount').textContent = `${G.scanCount}件`;
+}
+
+// ===== ボトムバー =====
+function renderBottomBar() {
+  document.getElementById('bbOperatorLabel').textContent = G.operator  || '作業者';
+  document.getElementById('bbEventLabel').textContent    = G.eventName || 'イベント';
+  document.getElementById('bbCpLabel').textContent       = G.cpName    || 'CP未選択';
+  document.getElementById('bbCpLabel').className         = 'bb-btn-label' + (G.cpName ? '' : ' none');
+}
+
+// ===== 設定オーバーレイ =====
+function openSettings(section) {
+  const overlay = document.getElementById('settingsOverlay');
+  const body    = document.getElementById('settingsBody');
+  const title   = document.getElementById('settingsTitle');
+
+  if (section === 'operator') {
+    title.textContent = '作業者を選択';
+    body.innerHTML = `
+      <div class="op-grid">
+        ${G.operators.map(op => `
+          <button class="op-btn ${op.name === G.operator ? 'active' : ''}"
+                  onclick="selectOperator('${esc(op.name)}')">
+            ${esc(op.name)}
+          </button>`).join('')}
+      </div>`;
+  } else if (section === 'event') {
+    title.textContent = 'イベントを選択';
+    body.innerHTML = `
+      <select onchange="selectEvent(this.value)">
+        <option value="">-- 単発モード --</option>
+        ${G.events.filter(e => !e.archived_at).map(e =>
+          `<option value="${esc(e.id)}" ${e.id === G.eventId ? 'selected' : ''}>${esc(e.name)}</option>`
+        ).join('')}
+      </select>
+      <div id="cpSection" style="margin-top:16px; ${G.eventId ? '' : 'display:none'}">
+        <div class="sect-label">チェックポイント</div>
+        <div class="cp-list" id="cpList"></div>
+      </div>`;
+    if (G.eventId) renderCpList();
+  }
+
+  overlay.classList.add('show');
+}
+function closeSettings() {
+  document.getElementById('settingsOverlay').classList.remove('show');
+}
+function selectOperator(name) {
+  G.operator = name;
+  updateStatusBar();
+  renderBottomBar();
+  closeSettings();
+}
+async function selectEvent(eventId) {
+  G.eventId   = eventId;
+  G.eventName = G.events.find(e => e.id === eventId)?.name || '';
+  G.cpId = ''; G.cpName = ''; G.cpDirection = '';
+  updateStatusBar();
+  renderBottomBar();
+  document.getElementById('cpSection').style.display = eventId ? '' : 'none';
+  if (eventId) renderCpList();
+}
+async function renderCpList() {
+  const data = await apiFetch(`/api/events/${G.eventId}/checkpoints`);
+  const html = (data || []).map(cp => {
+    const dir = cp.direction === '発' ? 'depart' : 'arrive';
+    const active = cp.id === G.cpId ? ' active' : '';
+    return `<button class="cp-btn ${dir}${active}" onclick="selectCp('${esc(cp.id)}','${esc(cp.name)}','${esc(cp.direction)}')">
+      <span>${esc(cp.name)}</span>
+      <span class="cp-dir">${esc(cp.direction)}</span>
+    </button>`;
+  }).join('');
+  const el = document.getElementById('cpList');
+  if (el) el.innerHTML = html || '<div style="color:var(--muted);">CPなし</div>';
+}
+function selectCp(id, name, direction) {
+  G.cpId = id; G.cpName = name; G.cpDirection = direction;
+  updateStatusBar();
+  renderBottomBar();
+  closeSettings();
+}
+
+// ===== ユーティリティ =====
+async function apiFetch(path, method = 'GET', body = null) {
+  try {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body) opts.body = JSON.stringify(body);
+    const res = await fetch(API + path, opts);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch { return null; }
+}
+function beep(freq, type, duration) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.3, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    o.start(ctx.currentTime); o.stop(ctx.currentTime + duration);
+  } catch {}
+}
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>

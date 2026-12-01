@@ -1,0 +1,326 @@
+import { Hono } from 'hono';
+import type { AppType } from '../types';
+
+export const equipmentRouter = new Hono<AppType>();
+
+const CATEGORY_PREFIX: Record<string, string> = {
+  'マイク': 'MIC', 'ケーブル': 'CAB', 'アンプ': 'AMP',
+  'スピーカー': 'SPK', 'ミキサー': 'MXR', 'プレーヤー': 'PLY',
+  'レコーダー': 'REC', 'カメラ': 'CAM', 'ライト': 'LGT',
+  'スタンド': 'STD', 'コンテナ': 'CON', '機材': 'EQP',
+};
+
+async function genEqId(db: D1Database, orgId: string, category: string, connA?: string, connB?: string, length?: string): Promise<string> {
+  if (category === 'ケーブル' && connA && connB && length) {
+    const prefix = connA + connB + length;
+    const rows = await db.prepare(
+      `SELECT id FROM equipment WHERE org_id = ? AND id LIKE ?`
+    ).bind(orgId, prefix + '-%').all<{ id: string }>();
+    const max = rows.results.reduce((m, r) => {
+      const n = parseInt(r.id.split('-')[1], 10);
+      return !isNaN(n) && n > m ? n : m;
+    }, 0);
+    return `${prefix}-${String(max + 1).padStart(3, '0')}`;
+  }
+
+  const prefix = CATEGORY_PREFIX[category] || 'EQP';
+  const rows = await db.prepare(
+    `SELECT id FROM equipment WHERE org_id = ? AND id LIKE ?`
+  ).bind(orgId, prefix + '-%').all<{ id: string }>();
+  const max = rows.results.reduce((m, r) => {
+    const n = parseInt(r.id.split('-')[1], 10);
+    return !isNaN(n) && n > m ? n : m;
+  }, 0);
+  return `${prefix}-${String(max + 1).padStart(3, '0')}`;
+}
+
+// 一覧
+equipmentRouter.get('/', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const includeArchived = c.req.query('archived') === '1';
+  const search = c.req.query('q') || '';
+
+  let sql = `SELECT * FROM equipment WHERE org_id = ?`;
+  const params: any[] = [orgId];
+
+  if (!includeArchived) { sql += ` AND archived_at IS NULL`; }
+  if (search) { sql += ` AND (name LIKE ? OR id LIKE ? OR model_no LIKE ?)`; params.push(`%${search}%`, `%${search}%`, `%${search}%`); }
+  sql += ` ORDER BY id`;
+
+  const rows = await c.env.DB.prepare(sql).bind(...params).all();
+  return c.json(rows.results);
+});
+
+// 登録
+equipmentRouter.post('/', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const body = await c.req.json<any>();
+  const db = c.env.DB;
+
+  const id = await genEqId(db, orgId, body.category, body.cable_conn_a, body.cable_conn_b, body.cable_length);
+  const now = new Date().toISOString();
+
+  await db.prepare(`
+    INSERT INTO equipment (id, org_id, barcode, name, category, tags, model_no, home_loc, current_loc, status, note, inop, parent_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).bind(
+    id, orgId, body.barcode || '', body.name, body.category || '',
+    body.tags || '', body.model_no || '',
+    body.home_loc || '', body.current_loc || body.home_loc || '',
+    '在庫', body.note || '', body.inop ? 1 : 0, body.parent_id || '', now
+  ).run();
+
+  // 出納ログ
+  await db.prepare(
+    'INSERT INTO movement_log (org_id, ts, eq_id, eq_name, action, loc, operator) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).bind(orgId, now, id, body.name, '登録', body.home_loc || '', body.operator || '').run();
+
+  return c.json({ id });
+});
+
+// 更新
+equipmentRouter.put('/:id', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const id = c.req.param('id');
+  const body = await c.req.json<any>();
+  const db = c.env.DB;
+
+  const fields: string[] = [];
+  const values: any[] = [];
+  const updatable = ['name', 'category', 'tags', 'model_no', 'home_loc', 'current_loc', 'status', 'note', 'inop', 'parent_id', 'barcode'];
+  updatable.forEach(f => {
+    if (f in body) { fields.push(`${f} = ?`); values.push(f === 'inop' ? (body[f] ? 1 : 0) : body[f]); }
+  });
+  if (fields.length === 0) return c.json({ ok: true });
+
+  values.push(id, orgId);
+  await db.prepare(`UPDATE equipment SET ${fields.join(', ')} WHERE id = ? AND org_id = ?`).bind(...values).run();
+
+  // 現在地が変わった場合はログ記録
+  if ('current_loc' in body) {
+    const eq = await db.prepare('SELECT name FROM equipment WHERE id = ? AND org_id = ?').bind(id, orgId).first<{ name: string }>();
+    await db.prepare(
+      'INSERT INTO movement_log (org_id, ts, eq_id, eq_name, action, loc, operator, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(orgId, new Date().toISOString(), id, eq?.name || '', '移動', body.current_loc, body.operator || '', body.note || '').run();
+  }
+
+  return c.json({ ok: true });
+});
+
+// 論理削除
+equipmentRouter.delete('/:id', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const id = c.req.param('id');
+  await c.env.DB.prepare(
+    'UPDATE equipment SET archived_at = ? WHERE id = ? AND org_id = ?'
+  ).bind(new Date().toISOString(), id, orgId).run();
+  return c.json({ ok: true });
+});
+
+// 復元
+equipmentRouter.post('/:id/restore', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const id = c.req.param('id');
+  await c.env.DB.prepare(
+    'UPDATE equipment SET archived_at = NULL WHERE id = ? AND org_id = ?'
+  ).bind(id, orgId).run();
+  return c.json({ ok: true });
+});
+
+// コンテナに入れる
+equipmentRouter.post('/:id/pack', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const itemId = c.req.param('id');
+  const { container_id, operator } = await c.req.json<{ container_id: string; operator?: string }>();
+  const db = c.env.DB;
+
+  const container = await db.prepare(
+    'SELECT id, name, category FROM equipment WHERE id = ? AND org_id = ? AND archived_at IS NULL'
+  ).bind(container_id, orgId).first<{ id: string; name: string; category: string }>();
+  if (!container) return c.json({ error: 'container not found' }, 404);
+  if (container.category !== 'コンテナ') return c.json({ error: 'not a container' }, 400);
+  if (itemId === container_id) return c.json({ error: 'cannot pack into itself' }, 400);
+
+  // 循環参照チェック（コンテナのparent_idを遡ってitemIdが現れたらNG）
+  let cur: string = container_id;
+  for (let i = 0; i < 10; i++) {
+    const p = await db.prepare(
+      'SELECT parent_id FROM equipment WHERE id = ? AND org_id = ?'
+    ).bind(cur, orgId).first<{ parent_id: string | null }>();
+    if (!p?.parent_id) break;
+    if (p.parent_id === itemId) return c.json({ error: 'circular reference' }, 400);
+    cur = p.parent_id;
+  }
+
+  const item = await db.prepare(
+    'SELECT name FROM equipment WHERE id = ? AND org_id = ?'
+  ).bind(itemId, orgId).first<{ name: string }>();
+
+  await db.prepare(
+    'UPDATE equipment SET parent_id = ? WHERE id = ? AND org_id = ? AND archived_at IS NULL'
+  ).bind(container_id, itemId, orgId).run();
+
+  await db.prepare(
+    'INSERT INTO movement_log (org_id, ts, eq_id, eq_name, action, loc, operator, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(orgId, new Date().toISOString(), itemId, item?.name || '', '梱包', container.name, operator || '', `→ ${container.name}`).run();
+
+  return c.json({ ok: true });
+});
+
+// コンテナから取り出す
+equipmentRouter.post('/:id/unpack', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const itemId = c.req.param('id');
+  const { operator } = await c.req.json<{ operator?: string }>();
+  const db = c.env.DB;
+
+  const item = await db.prepare(
+    'SELECT name, parent_id FROM equipment WHERE id = ? AND org_id = ?'
+  ).bind(itemId, orgId).first<{ name: string; parent_id: string | null }>();
+  if (!item) return c.json({ error: 'not found' }, 404);
+  if (!item.parent_id) return c.json({ error: 'not in a container' }, 400);
+
+  const container = await db.prepare(
+    'SELECT name FROM equipment WHERE id = ? AND org_id = ?'
+  ).bind(item.parent_id, orgId).first<{ name: string }>();
+
+  await db.prepare(
+    'UPDATE equipment SET parent_id = NULL WHERE id = ? AND org_id = ?'
+  ).bind(itemId, orgId).run();
+
+  await db.prepare(
+    'INSERT INTO movement_log (org_id, ts, eq_id, eq_name, action, loc, operator, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(orgId, new Date().toISOString(), itemId, item.name, '取り出し', '', operator || '', `← ${container?.name || item.parent_id}`).run();
+
+  return c.json({ ok: true });
+});
+
+// コンテナの中身一覧（再帰）
+equipmentRouter.get('/:id/contents', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const containerId = c.req.param('id');
+  const db = c.env.DB;
+
+  async function getContents(parentId: string): Promise<any[]> {
+    const rows = await db.prepare(
+      'SELECT * FROM equipment WHERE org_id = ? AND parent_id = ? AND archived_at IS NULL'
+    ).bind(orgId, parentId).all<any>();
+    const result = [];
+    for (const item of rows.results) {
+      const children = item.category === 'コンテナ' ? await getContents(item.id) : [];
+      result.push({ ...item, children });
+    }
+    return result;
+  }
+
+  const container = await db.prepare(
+    'SELECT * FROM equipment WHERE id = ? AND org_id = ? AND archived_at IS NULL'
+  ).bind(containerId, orgId).first();
+  if (!container) return c.json({ error: 'not found' }, 404);
+
+  const contents = await getContents(containerId);
+  return c.json({ container, contents });
+});
+
+// コンテナスキャン: イベントの持ち出しリスト内機材を一括チェック
+equipmentRouter.post('/:id/container-check', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const containerId = c.req.param('id');
+  const { event_id, checkpoint_id, operator } = await c.req.json<{
+    event_id: string; checkpoint_id: string; operator?: string;
+  }>();
+  const db = c.env.DB;
+
+  const container = await db.prepare(
+    'SELECT name, category FROM equipment WHERE id = ? AND org_id = ? AND archived_at IS NULL'
+  ).bind(containerId, orgId).first<{ name: string; category: string }>();
+  if (!container) return c.json({ error: 'not found' }, 404);
+  if (container.category !== 'コンテナ') return c.json({ error: 'not a container' }, 400);
+
+  // 中身を再帰的に収集
+  async function getAllDescendantIds(parentId: string): Promise<string[]> {
+    const rows = await db.prepare(
+      'SELECT id, category FROM equipment WHERE org_id = ? AND parent_id = ? AND archived_at IS NULL'
+    ).bind(orgId, parentId).all<{ id: string; category: string }>();
+    const ids: string[] = [];
+    for (const r of rows.results) {
+      ids.push(r.id);
+      if (r.category === 'コンテナ') ids.push(...await getAllDescendantIds(r.id));
+    }
+    return ids;
+  }
+
+  const allIds = [containerId, ...await getAllDescendantIds(containerId)];
+
+  const eventItems = await db.prepare(
+    'SELECT id, item_id FROM event_items WHERE org_id = ? AND event_id = ? AND item_type = ?'
+  ).bind(orgId, event_id, 'equipment').all<{ id: string; item_id: string }>();
+
+  const targets = eventItems.results.filter(ei => allIds.includes(ei.item_id ?? ''));
+  if (targets.length === 0) return c.json({ ok: true, checked: 0, container: container.name });
+
+  const now = new Date().toISOString();
+  const sql = `
+    INSERT INTO check_status (org_id, event_id, event_item_id, checkpoint_id, checked, checked_at, operator)
+    VALUES (?, ?, ?, ?, 1, ?, ?)
+    ON CONFLICT(org_id, event_id, event_item_id, checkpoint_id) DO UPDATE SET
+      checked = 1, checked_at = excluded.checked_at, operator = excluded.operator
+  `;
+  await db.batch(targets.map(ei =>
+    db.prepare(sql).bind(orgId, event_id, ei.id, checkpoint_id, now, operator || '')
+  ));
+
+  return c.json({ ok: true, checked: targets.length, container: container.name });
+});
+
+// 一括現在地変更（棚卸）
+equipmentRouter.post('/bulk-move', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const { ids, current_loc, operator } = await c.req.json<{ ids: string[]; current_loc: string; operator?: string }>();
+  const db = c.env.DB;
+  const now = new Date().toISOString();
+
+  // 対象機材の名前を一括取得
+  const placeholders = ids.map(() => '?').join(',');
+  const eqRows = await db.prepare(
+    `SELECT id, name FROM equipment WHERE org_id = ? AND id IN (${placeholders})`
+  ).bind(orgId, ...ids).all<{ id: string; name: string }>();
+  const nameMap = Object.fromEntries(eqRows.results.map(r => [r.id, r.name]));
+
+  await db.batch([
+    ...ids.map(id =>
+      db.prepare('UPDATE equipment SET current_loc = ? WHERE id = ? AND org_id = ? AND archived_at IS NULL')
+        .bind(current_loc, id, orgId)
+    ),
+    ...ids.map(id =>
+      db.prepare('INSERT INTO movement_log (org_id, ts, eq_id, eq_name, action, loc, operator) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(orgId, now, id, nameMap[id] || '', '棚卸移動', current_loc, operator || '')
+    ),
+  ]);
+
+  return c.json({ ok: true, moved: ids.length });
+});
+
+// CSV書き出し
+equipmentRouter.get('/export/csv', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const includeArchived = c.req.query('archived') === '1';
+
+  const sql = includeArchived
+    ? 'SELECT * FROM equipment WHERE org_id = ? ORDER BY id'
+    : 'SELECT * FROM equipment WHERE org_id = ? AND archived_at IS NULL ORDER BY id';
+
+  const rows = await c.env.DB.prepare(sql).bind(orgId).all<any>();
+  const headers = ['ID', 'バーコード', '名前', 'カテゴリ', '型番', 'タグ', '定置場所', '現在地', '状態', 'メモ', '登録日', 'アーカイブ日'];
+  const csv = [headers, ...rows.results.map((r: any) => [
+    r.id, r.barcode, r.name, r.category, r.model_no, r.tags,
+    r.home_loc, r.current_loc, r.status, r.note, r.created_at, r.archived_at || ''
+  ])].map(r => r.join(',')).join('\n');
+
+  return new Response('﻿' + csv, {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="equipment.csv"',
+    },
+  });
+});

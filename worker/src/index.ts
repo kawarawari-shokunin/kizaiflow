@@ -1,0 +1,147 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { authRouter } from './routes/auth';
+import { equipmentRouter } from './routes/equipment';
+import { locationsRouter } from './routes/locations';
+import { eventsRouter } from './routes/events';
+import { eventItemsRouter } from './routes/event-items';
+import { consumablesRouter } from './routes/consumables';
+import { snippetsRouter } from './routes/snippets';
+import { logsRouter } from './routes/logs';
+import { adminRouter } from './routes/admin';
+import { vehiclesRouter } from './routes/vehicles';
+import { getOrgId, checkPassword } from './middleware/auth';
+import type { Env, AppType } from './types';
+
+const app = new Hono<AppType>();
+
+// CORS（サブドメインワイルドカード許可）
+app.use('*', cors({
+  origin: (origin) => {
+    if (!origin) return origin;
+    if (origin.endsWith('.kizaiflow.pages.dev')) return origin;
+    if (origin.endsWith('.kizaiflow.dev')) return origin;
+    if (origin === 'http://localhost:5173') return origin;
+    return null;
+  },
+  credentials: true,
+}));
+
+// サブドメインから org_id を抽出
+app.use('*', getOrgId);
+
+// パスワード認証チェック（/api/* に適用）
+app.use('/api/*', checkPassword);
+
+// ===== ルーティング =====
+app.route('/api/auth',        authRouter);
+app.route('/api/equipment',   equipmentRouter);
+app.route('/api/locations',   locationsRouter);
+app.route('/api/events',      eventsRouter);
+app.route('/api/events',      eventItemsRouter);  // /:eventId/items など
+app.route('/api/consumables', consumablesRouter);
+app.route('/api/snippets',    snippetsRouter);
+app.route('/api/logs',        logsRouter);
+app.route('/api/vehicles',    vehiclesRouter);
+app.route('/admin',           adminRouter);
+
+// ===== 初期データ一括取得 =====
+app.get('/api/init', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+
+  const [equipment, locations, consumables, events, operators, snippets, cpTemplates] = await Promise.all([
+    db.prepare('SELECT * FROM equipment      WHERE org_id = ? AND archived_at IS NULL ORDER BY id').bind(orgId).all(),
+    db.prepare('SELECT * FROM locations      WHERE org_id = ? AND archived_at IS NULL ORDER BY name').bind(orgId).all(),
+    db.prepare('SELECT * FROM consumables    WHERE org_id = ? AND archived_at IS NULL ORDER BY name').bind(orgId).all(),
+    db.prepare('SELECT * FROM events         WHERE org_id = ? AND archived_at IS NULL ORDER BY created_at DESC').bind(orgId).all(),
+    db.prepare('SELECT * FROM operators      WHERE org_id = ? AND archived_at IS NULL ORDER BY name').bind(orgId).all(),
+    db.prepare('SELECT * FROM item_snippets  WHERE org_id = ? AND archived_at IS NULL ORDER BY name').bind(orgId).all(),
+    db.prepare('SELECT * FROM checkpoint_templates WHERE org_id = ? ORDER BY name').bind(orgId).all(),
+  ]);
+
+  return c.json({
+    equipment:    equipment.results,
+    locations:    locations.results,
+    consumables:  consumables.results,
+    events:       events.results,
+    operators:    operators.results,
+    snippets:     snippets.results,
+    cpTemplates:  cpTemplates.results,
+  });
+});
+
+// ===== バーコードスキャン統合エンドポイント =====
+// HIDスキャナ・カメラどちらからも同じエンドポイントで処理
+app.get('/api/scan/:barcode', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const barcode = c.req.param('barcode');
+  const db = c.env.DB;
+
+  // 機材バーコード検索
+  const eq = await db.prepare(
+    'SELECT * FROM equipment WHERE org_id = ? AND (barcode = ? OR id = ?) AND archived_at IS NULL'
+  ).bind(orgId, barcode, barcode).first<any>();
+  if (eq) {
+    // コンテナ内にある場合は親コンテナ情報も返す（フロント側でunpack確認ダイアログ表示に使用）
+    let container = null;
+    if (eq.parent_id) {
+      container = await db.prepare(
+        'SELECT id, name FROM equipment WHERE id = ? AND org_id = ? AND archived_at IS NULL'
+      ).bind(eq.parent_id, orgId).first<{ id: string; name: string }>();
+    }
+    return c.json({ type: 'equipment', data: eq, container });
+  }
+
+  // 拠点バーコード検索
+  const loc = await db.prepare(
+    'SELECT * FROM locations WHERE org_id = ? AND (barcode = ? OR id = ?) AND archived_at IS NULL'
+  ).bind(orgId, barcode, barcode).first();
+  if (loc) return c.json({ type: 'location', data: loc });
+
+  // 消耗品JANコード検索
+  const jan = await db.prepare(
+    'SELECT consumable_id FROM consumable_jan_codes WHERE org_id = ? AND jan_code = ?'
+  ).bind(orgId, barcode).first<{ consumable_id: string }>();
+  if (jan) {
+    const csm = await db.prepare(
+      'SELECT * FROM consumables WHERE org_id = ? AND id = ? AND archived_at IS NULL'
+    ).bind(orgId, jan.consumable_id).first();
+    if (csm) return c.json({ type: 'consumable', data: csm });
+  }
+
+  return c.json({ type: 'unknown', data: null }, 404);
+});
+
+// ===== Cron: アーカイブ・削除処理 =====
+export default {
+  fetch: app.fetch,
+
+  async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext) {
+    const now = new Date();
+
+    const sixMonthsAgo = new Date(now);
+    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+
+    const oneYearAgo = new Date(now);
+    oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+
+    // 出納ログ: 6ヶ月超をアーカイブ
+    await env.DB.prepare(
+      'UPDATE movement_log SET archived = 1 WHERE ts < ? AND archived = 0'
+    ).bind(sixMonthsAgo.toISOString()).run();
+
+    await env.DB.prepare(
+      'UPDATE simple_log SET archived = 1 WHERE ts < ? AND archived = 0'
+    ).bind(sixMonthsAgo.toISOString()).run();
+
+    // 出納ログ: 1年超を物理削除
+    await env.DB.prepare(
+      'DELETE FROM movement_log WHERE ts < ? AND archived = 1'
+    ).bind(oneYearAgo.toISOString()).run();
+
+    await env.DB.prepare(
+      'DELETE FROM simple_log WHERE ts < ? AND archived = 1'
+    ).bind(oneYearAgo.toISOString()).run();
+  },
+};

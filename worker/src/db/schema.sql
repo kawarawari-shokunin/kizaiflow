@@ -1,0 +1,252 @@
+-- =============================================================
+-- TBA Manager Database Schema
+-- マルチテナント: 全テーブルに org_id を持つ
+-- 削除: archived_at による論理削除（物理削除しない）
+-- ログのみ: 6ヶ月アーカイブ・1年物理削除
+-- =============================================================
+
+-- ===== 組織 =====
+CREATE TABLE IF NOT EXISTS organizations (
+  org_id        TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  password_hash TEXT,              -- NULL = パスワードなし
+  created_at    TEXT NOT NULL,
+  plan          TEXT NOT NULL DEFAULT 'free',
+  archived_at   TEXT               -- 論理削除
+);
+
+-- ===== 拠点 =====
+-- type: permanent(部室・倉庫) / venue(会場) / vehicle(機材車) / cart(台車) / storage(棚・収納箱)
+CREATE TABLE IF NOT EXISTS locations (
+  id          TEXT NOT NULL,
+  org_id      TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  type        TEXT NOT NULL,
+  parent_id   TEXT,                -- storage の親拠点ID
+  barcode     TEXT,
+  note        TEXT,
+  archived_at TEXT,
+  PRIMARY KEY (id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_locations_org ON locations(org_id);
+
+-- ===== 機材（個体管理） =====
+CREATE TABLE IF NOT EXISTS equipment (
+  id          TEXT NOT NULL,
+  org_id      TEXT NOT NULL,
+  barcode     TEXT,
+  name        TEXT NOT NULL,
+  category    TEXT,
+  tags        TEXT,
+  model_no    TEXT,
+  home_loc    TEXT,
+  current_loc TEXT,
+  status      TEXT DEFAULT '在庫',
+  note        TEXT,
+  inop        INTEGER DEFAULT 0,
+  parent_id   TEXT,                -- コンテナの中にある場合
+  created_at  TEXT NOT NULL,
+  archived_at TEXT,
+  PRIMARY KEY (id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_equipment_org ON equipment(org_id);
+CREATE INDEX IF NOT EXISTS idx_equipment_barcode ON equipment(org_id, barcode);
+
+-- ===== 消耗品マスタ =====
+CREATE TABLE IF NOT EXISTS consumables (
+  id                TEXT NOT NULL,
+  org_id            TEXT NOT NULL,
+  name              TEXT NOT NULL,
+  name_normalized   TEXT NOT NULL,  -- 全角→半角・小文字正規化（重複チェック用）
+  spec              TEXT,           -- 規格・補足（自由記述）
+  unit              TEXT NOT NULL DEFAULT '個',
+  stock_enabled     INTEGER DEFAULT 0,  -- 在庫管理するか
+  condition_enabled INTEGER DEFAULT 0,  -- 新品/使用済み管理するか
+  archived_at       TEXT,
+  PRIMARY KEY (id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_consumables_org ON consumables(org_id);
+CREATE INDEX IF NOT EXISTS idx_consumables_normalized ON consumables(org_id, name_normalized);
+
+-- ===== JANコード紐付け =====
+CREATE TABLE IF NOT EXISTS consumable_jan_codes (
+  jan_code      TEXT NOT NULL,
+  org_id        TEXT NOT NULL,
+  consumable_id TEXT NOT NULL,
+  PRIMARY KEY (jan_code, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_jan_consumable ON consumable_jan_codes(org_id, consumable_id);
+
+-- ===== 消耗品在庫（拠点別・状態別） =====
+CREATE TABLE IF NOT EXISTS consumable_stocks (
+  consumable_id TEXT NOT NULL,
+  org_id        TEXT NOT NULL,
+  loc_id        TEXT NOT NULL,
+  quantity      INTEGER DEFAULT 0,  -- condition_enabled=false の時
+  qty_new       INTEGER DEFAULT 0,  -- condition_enabled=true の時
+  qty_used      INTEGER DEFAULT 0,
+  qty_disposed  INTEGER DEFAULT 0,
+  PRIMARY KEY (consumable_id, org_id, loc_id)
+);
+
+-- ===== スニペット（ミッション別機材セット） =====
+CREATE TABLE IF NOT EXISTS item_snippets (
+  id          TEXT NOT NULL,
+  org_id      TEXT NOT NULL,
+  name        TEXT NOT NULL,       -- 「PA基本セット」「録音セット」
+  note        TEXT,
+  archived_at TEXT,
+  PRIMARY KEY (id, org_id)
+);
+
+-- ===== スニペット明細 =====
+-- 種類/型番で指定（個体は指定しない）
+CREATE TABLE IF NOT EXISTS item_snippet_lines (
+  id         TEXT NOT NULL,
+  org_id     TEXT NOT NULL,
+  snippet_id TEXT NOT NULL,
+  item_type  TEXT NOT NULL,  -- equipment / consumable
+  category   TEXT,           -- 種類だけ指定（例: マイク）
+  model_no   TEXT,           -- 型番指定（任意・例: SM58）
+  quantity   INTEGER DEFAULT 1,
+  PRIMARY KEY (id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_snippet_lines ON item_snippet_lines(org_id, snippet_id);
+
+-- ===== チェックポイントテンプレート =====
+-- steps: JSON配列 [{name, direction, loc_role}]
+-- loc_role: "A"=出発側拠点, "B"=会場側拠点
+-- 例: [{name:"控室発", direction:"発", loc_role:"A"},
+--      {name:"会場着", direction:"着", loc_role:"B"},
+--      {name:"会場発", direction:"発", loc_role:"B"},
+--      {name:"控室着", direction:"着", loc_role:"A"}]
+CREATE TABLE IF NOT EXISTS checkpoint_templates (
+  id     TEXT NOT NULL,
+  org_id TEXT NOT NULL,
+  name   TEXT NOT NULL,
+  steps  TEXT NOT NULL,  -- JSON
+  PRIMARY KEY (id, org_id)
+);
+
+-- ===== イベント =====
+CREATE TABLE IF NOT EXISTS events (
+  id          TEXT NOT NULL,
+  org_id      TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  note        TEXT,
+  status      TEXT DEFAULT '準備中',
+  created_at  TEXT NOT NULL,
+  archived_at TEXT,
+  PRIMARY KEY (id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_events_org ON events(org_id);
+
+-- ===== 日程 =====
+CREATE TABLE IF NOT EXISTS event_schedules (
+  id        TEXT NOT NULL,
+  org_id    TEXT NOT NULL,
+  event_id  TEXT NOT NULL,
+  date      TEXT NOT NULL,
+  label     TEXT,          -- 「Day1」「前日仕込み」など
+  order_num INTEGER DEFAULT 0,
+  PRIMARY KEY (id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_schedules_event ON event_schedules(org_id, event_id);
+
+-- ===== チェックポイント =====
+CREATE TABLE IF NOT EXISTS event_checkpoints (
+  id          TEXT NOT NULL,
+  org_id      TEXT NOT NULL,
+  event_id    TEXT NOT NULL,
+  schedule_id TEXT NOT NULL,
+  name        TEXT NOT NULL,  -- 「控室発」「会場着」など
+  loc_id      TEXT,
+  direction   TEXT,           -- 発 / 着
+  order_num   INTEGER DEFAULT 0,
+  PRIMARY KEY (id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_event ON event_checkpoints(org_id, event_id);
+
+-- ===== 持ち出しリスト =====
+-- Stage1: item_type='requirement' category/model_no指定・個体未割当
+-- Stage2: item_type='equipment'/'consumable' item_id指定・個体確定
+CREATE TABLE IF NOT EXISTS event_items (
+  id            TEXT NOT NULL,
+  org_id        TEXT NOT NULL,
+  event_id      TEXT NOT NULL,
+  item_type     TEXT NOT NULL,  -- requirement / equipment / consumable
+  item_id       TEXT,           -- equipment/consumableのID（Stage2で設定）
+  category      TEXT,           -- Stage1: 種類
+  model_no      TEXT,           -- Stage1: 型番（任意）
+  quantity      INTEGER DEFAULT 1,
+  skip_cps      TEXT,           -- JSON: スキップするcheckpoint idの配列
+  parent_req_id TEXT,           -- Stage1のrequirement IDへの参照（Stage2アイテム）
+  PRIMARY KEY (id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_event_items_event ON event_items(org_id, event_id);
+
+-- ===== チェック状態 =====
+CREATE TABLE IF NOT EXISTS check_status (
+  org_id        TEXT NOT NULL,
+  event_id      TEXT NOT NULL,
+  event_item_id TEXT NOT NULL,
+  checkpoint_id TEXT NOT NULL,
+  checked       INTEGER DEFAULT 0,
+  checked_at    TEXT,
+  operator      TEXT,
+  PRIMARY KEY (org_id, event_id, event_item_id, checkpoint_id)
+);
+
+-- ===== 出納ログ =====
+-- 6ヶ月でarchived=1、1年で物理削除（Cron）
+CREATE TABLE IF NOT EXISTS movement_log (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  org_id   TEXT NOT NULL,
+  ts       TEXT NOT NULL,
+  eq_id    TEXT,
+  eq_name  TEXT,   -- 削除された機材でも名前を参照できるようスナップショット保存
+  action   TEXT,
+  loc      TEXT,
+  cp_id    TEXT,
+  operator TEXT,
+  note     TEXT,
+  archived INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_movement_log_org ON movement_log(org_id, ts);
+
+-- ===== 単発出納 =====
+CREATE TABLE IF NOT EXISTS simple_log (
+  id       TEXT NOT NULL,
+  org_id   TEXT NOT NULL,
+  ts       TEXT NOT NULL,
+  eq_id    TEXT,
+  eq_name  TEXT,   -- スナップショット
+  operator TEXT,
+  type     TEXT,
+  note     TEXT,
+  archived INTEGER DEFAULT 0,
+  PRIMARY KEY (id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_simple_log_org ON simple_log(org_id, ts);
+
+-- ===== 作業者マスタ =====
+CREATE TABLE IF NOT EXISTS operators (
+  id          TEXT NOT NULL,
+  org_id      TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  archived_at TEXT,
+  PRIMARY KEY (id, org_id)
+);
+
+-- ===== 車両GPS =====
+-- 車両1台につき1レコード（UPDATE上書き）
+CREATE TABLE IF NOT EXISTS vehicle_gps (
+  loc_id     TEXT NOT NULL,
+  org_id     TEXT NOT NULL,
+  lat        REAL NOT NULL,
+  lng        REAL NOT NULL,
+  operator   TEXT,
+  mode       TEXT NOT NULL DEFAULT '積載',  -- 積載 / 回送
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (loc_id, org_id)
+);
