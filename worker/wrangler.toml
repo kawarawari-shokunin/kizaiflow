@@ -11,6 +11,5 @@ database_id = "REPLACE_WITH_D1_DATABASE_ID"
 [vars]
 ENVIRONMENT = "production"
 
-# 定期実行: 毎日深夜にアーカイブ処理
-[[triggers.crons]]
-crons = ["0 15 * * *"]  # UTC 15:00 = JST 00:00
+[triggers]
+crons = ["0 15 * * *"]
