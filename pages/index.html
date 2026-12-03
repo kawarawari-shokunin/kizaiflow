@@ -191,6 +191,42 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
             font-size: 16px; font-weight: bold; margin-top: 10px; cursor: pointer; }
 .id-btn-go { background: #991b1b; color: #fff; }
 .id-btn-no { background: #1a1a2a; color: var(--muted); border: 1px solid var(--border); }
+
+/* ===== CRUDモーダル ===== */
+#eqModal, #locModal {
+  display: none; position: fixed; inset: 0; z-index: 300;
+  background: rgba(0,0,0,0.85); align-items: center; justify-content: center;
+  overflow-y: auto; padding: 16px;
+}
+#eqModal.show, #locModal.show { display: flex; }
+.crud-modal-box {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: 16px;
+  padding: 24px; width: 100%; max-width: 440px;
+}
+.crud-modal-title { font-size: 18px; font-weight: bold; margin-bottom: 16px; color: var(--blue); }
+.crud-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.crud-field label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.crud-field input, .crud-field select, .crud-field textarea {
+  background: var(--bg3); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); padding: 8px 10px; font-size: 14px; width: 100%;
+}
+.crud-field input:disabled { color: var(--muted); }
+.crud-field textarea { resize: vertical; }
+.crud-modal-btns { display: flex; gap: 10px; margin-top: 16px; }
+.crud-btn-cancel { flex: 1; padding: 12px; border: 1px solid var(--border); border-radius: 8px;
+                   background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; }
+.crud-btn-save   { flex: 2; padding: 12px; border: none; border-radius: 8px;
+                   background: var(--blue); color: #fff; cursor: pointer; font-size: 14px; font-weight: bold; }
+.crud-add-btn { padding: 6px 14px; border: 1px solid var(--blue); border-radius: 8px;
+                background: transparent; color: var(--blue); cursor: pointer; font-size: 13px; font-weight: bold; }
+.crud-row { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); gap: 8px; }
+.crud-row-info { flex: 1; min-width: 0; }
+.crud-row-name { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crud-row-sub  { font-size: 12px; color: var(--muted); }
+.crud-edit-btn { padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
+                 background: transparent; color: var(--text); cursor: pointer; font-size: 12px; flex-shrink:0; }
+.crud-del-btn  { padding: 4px 10px; border: 1px solid var(--ng); border-radius: 6px;
+                 background: transparent; color: var(--ng); cursor: pointer; font-size: 12px; flex-shrink:0; }
 </style>
 </head>
 <body>
@@ -316,14 +352,20 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
     <div id="tab-admin" class="tab-pane">
       <div class="tab-scroll">
         <div class="card">
-          <div class="card-title">機材</div>
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+            <div class="card-title" style="margin-bottom:0;">機材</div>
+            <button class="crud-add-btn" onclick="openEqModal()">＋ 追加</button>
+          </div>
           <div style="display:flex; gap:8px; margin-bottom:10px;">
             <input type="search" id="adminEqSearch" placeholder="名前・IDで検索..." oninput="renderAdminEq()" style="flex:1;">
           </div>
           <div id="adminEqList" style="max-height:400px; overflow-y:auto;"></div>
         </div>
         <div class="card">
-          <div class="card-title">拠点</div>
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+            <div class="card-title" style="margin-bottom:0;">拠点</div>
+            <button class="crud-add-btn" onclick="openLocModal()">＋ 追加</button>
+          </div>
           <div id="adminLocList"></div>
         </div>
       </div>
@@ -353,6 +395,72 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 
 <!-- フラッシュ通知 -->
 <div id="flashMsg"></div>
+
+<!-- 機材フォームモーダル -->
+<div id="eqModal">
+  <div class="crud-modal-box">
+    <div class="crud-modal-title" id="eqModalTitle">機材を追加</div>
+    <div class="crud-field">
+      <label>ID</label>
+      <input id="eqId" placeholder="EQ-0001" />
+    </div>
+    <div class="crud-field">
+      <label>名前 *</label>
+      <input id="eqName" placeholder="機材名" />
+    </div>
+    <div class="crud-field">
+      <label>カテゴリ</label>
+      <input id="eqCategory" placeholder="コンテナ / 音響 / etc" />
+    </div>
+    <div class="crud-field">
+      <label>バーコード</label>
+      <input id="eqBarcode" placeholder="バーコード値" />
+    </div>
+    <div class="crud-field">
+      <label>現在拠点</label>
+      <select id="eqLoc"><option value="">-- 未設定 --</option></select>
+    </div>
+    <div class="crud-field" style="flex-direction:row; align-items:center; gap:10px;">
+      <input type="checkbox" id="eqInop" style="width:18px; height:18px; cursor:pointer;" />
+      <label for="eqInop" style="margin-bottom:0; cursor:pointer;">故障中（使用不可）</label>
+    </div>
+    <div class="crud-field">
+      <label>備考</label>
+      <textarea id="eqNote" rows="2" placeholder="故障内容など"></textarea>
+    </div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeEqModal()">キャンセル</button>
+      <button class="crud-btn-save" onclick="saveEq()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 拠点フォームモーダル -->
+<div id="locModal">
+  <div class="crud-modal-box">
+    <div class="crud-modal-title" id="locModalTitle">拠点を追加</div>
+    <div class="crud-field">
+      <label>ID</label>
+      <input id="locId" placeholder="LOC-0001" />
+    </div>
+    <div class="crud-field">
+      <label>名前 *</label>
+      <input id="locName" placeholder="拠点名" />
+    </div>
+    <div class="crud-field">
+      <label>種別</label>
+      <input id="locType" placeholder="倉庫 / 会場 / etc" />
+    </div>
+    <div class="crud-field">
+      <label>バーコード</label>
+      <input id="locBarcode" placeholder="バーコード値" />
+    </div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeLocModal()">キャンセル</button>
+      <button class="crud-btn-save" onclick="saveLoc()">保存</button>
+    </div>
+  </div>
+</div>
 
 <!-- inopダイアログ -->
 <div id="inopDialog">
@@ -705,32 +813,137 @@ function renderAdminEq() {
   ).slice(0, 100);
   const locMap = Object.fromEntries(G.locations.map(l => [l.id, l.name]));
   const html = list.map(eq =>
-    `<div style="display:flex; justify-content:space-between; align-items:center;
-                 padding:10px 0; border-bottom:1px solid var(--border);">
-      <div>
-        <div style="font-weight:bold;">${eq.inop ? '<span style="color:var(--ng);">⚠</span> ' : ''}${esc(eq.name)}</div>
-        <div style="font-size:12px; color:var(--muted);">${esc(eq.id)} · ${esc(locMap[eq.current_loc] || eq.current_loc || '不明')}</div>
+    `<div class="crud-row">
+      <div class="crud-row-info">
+        <div class="crud-row-name">${eq.inop ? '<span style="color:var(--ng);">⚠ </span>' : ''}${esc(eq.name)}</div>
+        <div class="crud-row-sub">${esc(eq.id)} · ${esc(locMap[eq.current_loc] || eq.current_loc || '不明')}${eq.category ? ' · ' + esc(eq.category) : ''}</div>
       </div>
-      ${eq.category === 'コンテナ' ? '<span style="font-size:11px; color:var(--blue);">📦 コンテナ</span>' : ''}
+      <button class="crud-edit-btn" onclick="openEqModal(G.equipment.find(e=>e.id==='${esc(eq.id)}'))">編集</button>
+      <button class="crud-del-btn" onclick="deleteEq('${esc(eq.id)}')">削除</button>
     </div>`
-  ).join('') || '<div style="color:var(--muted);">データなし</div>';
+  ).join('') || '<div style="color:var(--muted); padding:10px 0;">データなし</div>';
   const el = document.getElementById('adminEqList');
-  if (el) el.innerHTML = html;
-  if (G.equipment.length > 100) {
-    el.innerHTML += `<div style="color:var(--muted); font-size:12px; padding:8px 0;">${G.equipment.length - 100}件省略（検索で絞り込み）</div>`;
+  if (el) {
+    el.innerHTML = html;
+    if (G.equipment.length > 100)
+      el.innerHTML += `<div style="color:var(--muted); font-size:12px; padding:8px 0;">${G.equipment.length - 100}件省略（検索で絞り込み）</div>`;
   }
 }
 function renderAdminLoc() {
   const html = G.locations.map(l =>
-    `<div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border);">
-      <div>
-        <div style="font-weight:bold;">${esc(l.name)}</div>
-        <div style="font-size:12px; color:var(--muted);">${esc(l.type || '')} · ${esc(l.id)}</div>
+    `<div class="crud-row">
+      <div class="crud-row-info">
+        <div class="crud-row-name">${esc(l.name)}</div>
+        <div class="crud-row-sub">${esc(l.type || '')} · ${esc(l.id)}</div>
       </div>
+      <button class="crud-edit-btn" onclick="openLocModal(G.locations.find(x=>x.id==='${esc(l.id)}'))">編集</button>
+      <button class="crud-del-btn" onclick="deleteLoc('${esc(l.id)}')">削除</button>
     </div>`
-  ).join('') || '<div style="color:var(--muted);">データなし</div>';
+  ).join('') || '<div style="color:var(--muted); padding:10px 0;">データなし</div>';
   const el = document.getElementById('adminLocList');
   if (el) el.innerHTML = html;
+}
+
+// ===== 機材CRUD =====
+let _eqEditId = null;
+function openEqModal(eq = null) {
+  _eqEditId = eq ? eq.id : null;
+  document.getElementById('eqModalTitle').textContent = eq ? '機材を編集' : '機材を追加';
+  const idEl = document.getElementById('eqId');
+  idEl.value = eq ? eq.id : '';
+  idEl.disabled = !!eq;
+  document.getElementById('eqName').value     = eq?.name     || '';
+  document.getElementById('eqCategory').value = eq?.category || '';
+  document.getElementById('eqBarcode').value  = eq?.barcode  || '';
+  document.getElementById('eqNote').value     = eq?.note     || '';
+  document.getElementById('eqInop').checked   = !!(eq?.inop);
+  const sel = document.getElementById('eqLoc');
+  sel.innerHTML = '<option value="">-- 未設定 --</option>' +
+    G.locations.map(l => `<option value="${esc(l.id)}"${eq?.current_loc === l.id ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
+  document.getElementById('eqModal').classList.add('show');
+}
+function closeEqModal() { document.getElementById('eqModal').classList.remove('show'); }
+async function saveEq() {
+  const name = document.getElementById('eqName').value.trim();
+  if (!name) { showFlash('ng', '名前は必須です'); return; }
+  const body = {
+    name,
+    category:    document.getElementById('eqCategory').value.trim(),
+    barcode:     document.getElementById('eqBarcode').value.trim(),
+    current_loc: document.getElementById('eqLoc').value,
+    inop:        document.getElementById('eqInop').checked,
+    note:        document.getElementById('eqNote').value.trim(),
+  };
+  if (_eqEditId) {
+    const res = await apiFetch(`/api/equipment/${encodeURIComponent(_eqEditId)}`, 'PUT', body);
+    if (!res) return;
+    const idx = G.equipment.findIndex(e => e.id === _eqEditId);
+    if (idx >= 0) G.equipment[idx] = { ...G.equipment[idx], ...body };
+  } else {
+    const id = document.getElementById('eqId').value.trim();
+    if (!id) { showFlash('ng', 'IDは必須です'); return; }
+    const res = await apiFetch('/api/equipment', 'POST', { id, ...body });
+    if (!res) return;
+    G.equipment.push({ id, ...body });
+  }
+  closeEqModal();
+  renderAdminEq();
+  showFlash('ok', _eqEditId ? '更新しました' : '追加しました');
+}
+async function deleteEq(id) {
+  if (!confirm(`「${G.equipment.find(e=>e.id===id)?.name || id}」を削除しますか？`)) return;
+  const res = await apiFetch(`/api/equipment/${encodeURIComponent(id)}`, 'DELETE');
+  if (!res && res !== null) return;
+  G.equipment = G.equipment.filter(e => e.id !== id);
+  renderAdminEq();
+  showFlash('ok', '削除しました');
+}
+
+// ===== 拠点CRUD =====
+let _locEditId = null;
+function openLocModal(loc = null) {
+  _locEditId = loc ? loc.id : null;
+  document.getElementById('locModalTitle').textContent = loc ? '拠点を編集' : '拠点を追加';
+  const idEl = document.getElementById('locId');
+  idEl.value = loc ? loc.id : '';
+  idEl.disabled = !!loc;
+  document.getElementById('locName').value    = loc?.name    || '';
+  document.getElementById('locType').value    = loc?.type    || '';
+  document.getElementById('locBarcode').value = loc?.barcode || '';
+  document.getElementById('locModal').classList.add('show');
+}
+function closeLocModal() { document.getElementById('locModal').classList.remove('show'); }
+async function saveLoc() {
+  const name = document.getElementById('locName').value.trim();
+  if (!name) { showFlash('ng', '名前は必須です'); return; }
+  const body = {
+    name,
+    type:    document.getElementById('locType').value.trim(),
+    barcode: document.getElementById('locBarcode').value.trim(),
+  };
+  if (_locEditId) {
+    const res = await apiFetch(`/api/locations/${encodeURIComponent(_locEditId)}`, 'PUT', body);
+    if (!res) return;
+    const idx = G.locations.findIndex(l => l.id === _locEditId);
+    if (idx >= 0) G.locations[idx] = { ...G.locations[idx], ...body };
+  } else {
+    const id = document.getElementById('locId').value.trim();
+    if (!id) { showFlash('ng', 'IDは必須です'); return; }
+    const res = await apiFetch('/api/locations', 'POST', { id, ...body });
+    if (!res) return;
+    G.locations.push({ id, ...body });
+  }
+  closeLocModal();
+  renderAdminLoc();
+  showFlash('ok', _locEditId ? '更新しました' : '追加しました');
+}
+async function deleteLoc(id) {
+  if (!confirm(`「${G.locations.find(l=>l.id===id)?.name || id}」を削除しますか？`)) return;
+  const res = await apiFetch(`/api/locations/${encodeURIComponent(id)}`, 'DELETE');
+  if (!res && res !== null) return;
+  G.locations = G.locations.filter(l => l.id !== id);
+  renderAdminLoc();
+  showFlash('ok', '削除しました');
 }
 
 // ===== inopダイアログ =====
