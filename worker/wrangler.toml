@@ -16,5 +16,14 @@ database_id = "REPLACE_WITH_D1_DATABASE_ID"
 [vars]
 ENVIRONMENT = "production"
 
+[env.preview]
+name = "kizaiflow-worker-preview"
+vars = { ENVIRONMENT = "preview" }
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "kizaiflow-db-preview"
+database_id = "REPLACE_WITH_PREVIEW_D1_ID"
+
 [triggers]
 crons = ["0 15 * * *"]

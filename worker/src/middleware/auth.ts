@@ -3,13 +3,15 @@ import { getCookie, setCookie } from 'hono/cookie';
 import type { AppType } from '../types';
 
 // サブドメインからorg_idを抽出
-// tba-kyoto.kizaiflow.pages.dev → "tba-kyoto"
-// localhost:8787 (dev) → "dev"
+// {org}.app.kizaiflow.dev  → org_id = "{org}"  (本番)
+// {org}.dev.kizaiflow.dev  → org_id = "{org}"  (検証)
+// localhost / 127.0.0.1    → org_id = "dev"    (ローカル開発)
 export async function getOrgId(c: Context<AppType>, next: Next) {
   const host = c.req.header('host') || '';
   let orgId = 'dev';
 
-  const match = host.match(/^([^.]+)\.kizaiflow/);
+  // {org}.app.kizaiflow.dev または {org}.dev.kizaiflow.dev
+  const match = host.match(/^([^.]+)\.(app|dev)\.kizaiflow\.dev/);
   if (match) {
     orgId = match[1];
   }
