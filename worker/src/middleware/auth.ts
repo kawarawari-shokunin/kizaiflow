@@ -34,9 +34,9 @@ export async function checkPassword(c: Context<AppType>, next: Next) {
     'SELECT password_hash FROM organizations WHERE org_id = ?'
   ).bind(orgId).first<{ password_hash: string | null }>();
 
-  // 組織が存在しない
+  // 組織が存在しない → 初回アクセスとして通す（パスワードなし扱い）
   if (!org) {
-    return c.json({ error: 'organization not found' }, 404);
+    return next();
   }
 
   // パスワードなし → そのまま通す
