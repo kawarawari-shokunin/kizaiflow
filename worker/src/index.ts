@@ -113,6 +113,17 @@ app.get('/api/scan/:barcode', async (c) => {
   return c.json({ type: 'unknown', data: null }, 404);
 });
 
+// ===== ページ配信 =====
+import indexHtml   from '../../pages/index.html';
+import mobileHtml  from '../../pages/mobile.html';
+import scanHtml    from '../../pages/scan.html';
+import driverHtml  from '../../pages/driver.html';
+
+app.get('/',        (c) => c.html(indexHtml as string));
+app.get('/mobile',  (c) => c.html(mobileHtml as string));
+app.get('/scan',    (c) => c.html(scanHtml as string));
+app.get('/driver',  (c) => c.html(driverHtml as string));
+
 // ===== Cron: アーカイブ・削除処理 =====
 export default {
   fetch: app.fetch,
