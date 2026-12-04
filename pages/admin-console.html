@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>運営管理 - KizaiFlow</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+:root {
+  --bg: #080c14; --bg2: #0d1220; --bg3: #111827; --border: #1a2340;
+  --text: #e2e8f0; --muted: #8a97ad;
+  --ok: #22c55e; --ok-bg: rgba(34,197,94,.15);
+  --warn: #f59e0b; --warn-bg: rgba(245,158,11,.15);
+  --ng: #ef4444; --ng-bg: rgba(239,68,68,.15);
+  --blue: #3b82f6;
+}
+html, body { min-height: 100%; }
+body { font-family: sans-serif; background: var(--bg); color: var(--text); font-size: 15px; }
+[hidden] { display: none !important; }
+button, input { font: inherit; color: inherit; }
+input[type=text], input[type=password] {
+  width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg3); font-size: 16px;
+}
+input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+
+.btn { color: var(--text); padding: 9px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg3); cursor: pointer; font-size: 13px; text-decoration: none; display: inline-block; }
+.btn:hover { border-color: var(--blue); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: bold; }
+.btn-danger { color: var(--ng); border-color: rgba(239,68,68,.4); }
+.btn-ok { color: var(--ok); border-color: rgba(34,197,94,.4); }
+
+/* ゲート */
+#gate { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.gate-box { background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; padding: 28px 24px; width: 100%; max-width: 380px; text-align: center; }
+.gate-box h1 { font-size: 18px; margin: 6px 0 4px; }
+.gate-sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+.err { min-height: 20px; margin: 8px 0; font-size: 13px; color: var(--ng); text-align: left; }
+
+/* 本体 */
+header { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); background: var(--bg2); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 17px; flex: 1; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+.card { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+.card-title { font-weight: bold; margin-bottom: 12px; }
+.field { margin-bottom: 12px; }
+.field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.hint { font-size: 12px; margin-top: 4px; min-height: 16px; color: var(--muted); }
+.hint.ng { color: var(--ng); }
+.hint.ok { color: var(--ok); }
+.radios { display: flex; flex-wrap: wrap; gap: 14px; }
+.radios label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text); margin: 0; cursor: pointer; }
+
+.orgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.org { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+.org.off { opacity: .6; }
+.org-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.org-name { font-weight: bold; font-size: 16px; word-break: break-all; }
+.org-url { font-size: 12px; color: var(--blue); word-break: break-all; }
+.badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.badge.ok { background: var(--ok-bg); color: var(--ok); }
+.badge.ng { background: var(--ng-bg); color: var(--ng); }
+.org-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin: 10px 0; }
+.org-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.empty { color: var(--muted); padding: 20px 0; text-align: center; }
+
+/* モーダル */
+.ovl { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.8); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.box { background: var(--bg2); border: 1px solid var(--border); border-radius: 14px; padding: 22px 20px; width: 100%; max-width: 420px; max-height: 92vh; overflow-y: auto; }
+.box h2 { font-size: 16px; margin-bottom: 12px; }
+.box p { font-size: 14px; line-height: 1.6; margin-bottom: 12px; }
+.box-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.pw { font-family: monospace; font-size: 20px; letter-spacing: 1px; background: var(--bg3); border: 1px dashed var(--blue); border-radius: 10px; padding: 14px; text-align: center; word-break: break-all; user-select: all; }
+.warn { background: var(--warn-bg); color: var(--warn); border-radius: 8px; padding: 10px 12px; font-size: 13px; margin: 12px 0; }
+#flash { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: 90vw; }
+#flash.ok { background: #14532d; color: var(--ok); border: 1px solid var(--ok); }
+#flash.ng { background: #450a0a; color: var(--ng); border: 1px solid var(--ng); }
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <form class="gate-box" id="gateForm">
+    <div style="font-size:40px;">🛠</div>
+    <h1>運営管理</h1>
+    <div class="gate-sub">運営パスワード（ADMIN_SECRET）を入力してください</div>
+    <input type="password" id="gatePw" autocomplete="current-password" placeholder="運営パスワード">
+    <div class="err" id="gateErr"></div>
+    <button type="submit" class="btn btn-primary" style="width:100%; padding:13px;" id="gateBtn">入る</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>🛠 運営管理</h1>
+    <button class="btn" id="btnReload">更新</button>
+    <button class="btn" id="btnLogout">ログアウト</button>
+  </header>
+  <main>
+    <div class="card">
+      <div class="card-title">団体を作成</div>
+      <form id="createForm" autocomplete="off">
+        <div class="field">
+          <label>団体ID（サブドメインになります）</label>
+          <input type="text" id="cId" placeholder="例: tba" autocapitalize="none" spellcheck="false">
+          <div class="hint" id="cIdHint"></div>
+        </div>
+        <div class="field">
+          <label>団体名</label>
+          <input type="text" id="cName" placeholder="例: TBA">
+        </div>
+        <div class="field">
+          <label>パスワード</label>
+          <div class="radios">
+            <label><input type="radio" name="pwMode" value="gen" checked> 自動生成</label>
+            <label><input type="radio" name="pwMode" value="input"> 入力する</label>
+            <label><input type="radio" name="pwMode" value="none"> なし</label>
+          </div>
+          <input type="text" id="cPw" placeholder="6文字以上" style="margin-top:8px;" hidden>
+        </div>
+        <div class="err" id="createErr"></div>
+        <button type="submit" class="btn btn-primary" id="createBtn" disabled>作成</button>
+      </form>
+    </div>
+
+    <div class="card-title" style="margin:0 2px 10px;">団体一覧 <span id="orgCount" style="color:var(--muted); font-weight:normal;"></span></div>
+    <div class="orgs" id="orgList"></div>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="flash" hidden></div>
+
+<script>
+const SKEY = 'kf_admin_secret';
+const ID_RE = /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/;
+const RESERVED = ['www', 'app', 'admin', 'api', 'mail', 'staging', 'preview', 'console', 'login', 'manage', 'signage', 'ns1', 'ns2'];
+let secret = '';
+try { secret = sessionStorage.getItem(SKEY) || ''; } catch {}
+let orgs = [];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function adm(path, method = 'GET', body = null) {
+  const res = await fetch('/admin' + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Secret': secret },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  return { ok: res.ok, status: res.status, data: data || {} };
+}
+
+function authMessage(status) {
+  if (status === 403) return 'パスワードが違います';
+  if (status === 429) return '試行回数が多すぎます。しばらくしてからやり直してください';
+  if (status === 503) return 'ADMIN_SECRET が未設定です。Cloudflare のダッシュボードで kizaiflow-worker の Variables and Secrets に追加してください';
+  return '';
+}
+const errText = r => authMessage(r.status) || r.data.message || ('エラーが発生しました（' + r.status + '）');
+
+let flashTimer = null;
+function flash(msg, type = 'ok') {
+  const el = $('flash');
+  el.textContent = msg; el.className = type; el.hidden = false;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { el.hidden = true; }, 3500);
+}
+
+// ===== ゲート =====
+function showGate(msg) {
+  try { sessionStorage.removeItem(SKEY); } catch {}
+  secret = '';
+  $('app').hidden = true; $('gate').hidden = false;
+  $('gateErr').textContent = msg || '';
+  $('gateBtn').disabled = false;
+  $('gatePw').focus();
+}
+$('gateForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const v = $('gatePw').value;
+  if (!v) return;
+  $('gateBtn').disabled = true; $('gateErr').textContent = '';
+  secret = v;
+  const r = await adm('/orgs');
+  if (!r.ok) { showGate(errText(r)); return; }
+  try { sessionStorage.setItem(SKEY, secret); } catch {}
+  $('gatePw').value = '';
+  enterApp(r.data);
+});
+$('btnLogout').addEventListener('click', () => showGate(''));
+$('btnReload').addEventListener('click', () => loadOrgs());
+
+function enterApp(list) {
+  $('gate').hidden = true; $('app').hidden = false;
+  orgs = list; renderOrgs();
+}
+
+async function loadOrgs() {
+  const r = await adm('/orgs');
+  if (r.status === 403 || r.status === 429 || r.status === 503) { showGate(errText(r)); return; }
+  if (!r.ok) { flash(errText(r), 'ng'); return; }
+  orgs = r.data; renderOrgs();
+}
+
+// ===== 一覧 =====
+function orgUrl(id) {
+  const m = location.hostname.match(/(?:^|\.)(app\.kizaiflow\.dev)$/);
+  return `https://${id}.${m ? m[1] : 'app.kizaiflow.dev'}/`;
+}
+function fmtDate(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  return isNaN(d) ? '-' : d.toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo' });
+}
+function fmtTs(iso) {
+  if (!iso) return 'なし';
+  const d = new Date(iso);
+  return isNaN(d) ? 'なし' : d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function renderOrgs() {
+  $('orgCount').textContent = `（${orgs.length}件）`;
+  $('orgList').innerHTML = orgs.map(o => {
+    const off = !!o.archived_at;
+    const url = orgUrl(o.org_id);
+    return `<div class="org${off ? ' off' : ''}" data-id="${esc(o.org_id)}">
+      <div class="org-head">
+        <div><div class="org-name">${esc(o.name)}</div><a class="org-url" href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a></div>
+        <span class="badge ${off ? 'ng' : 'ok'}">${off ? '停止中' : '稼働中'}</span>
+      </div>
+      <div class="org-meta">
+        <span>${o.has_password ? '🔒 パスワードあり' : '🔓 パスワードなし'}</span>
+        <span>機材 ${o.equipment_count}</span><span>イベント ${o.event_count}</span>
+        <span>最終操作 ${esc(fmtTs(o.last_activity))}</span><span>作成 ${esc(fmtDate(o.created_at))}</span>
+      </div>
+      <div class="org-acts">
+        <a class="btn" href="${esc(url)}" target="_blank" rel="noopener">開く</a>
+        <button class="btn" data-act="rename">名前変更</button>
+        <button class="btn" data-act="password">パスワード</button>
+        <button class="btn" data-act="sample">サンプルデータ</button>
+        <button class="btn ${off ? 'btn-ok' : 'btn-danger'}" data-act="toggle">${off ? '復活' : '停止'}</button>
+      </div>
+    </div>`;
+  }).join('') || '<div class="empty">団体がありません</div>';
+}
+
+$('orgList').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const id = btn.closest('.org').dataset.id;
+  const org = orgs.find(o => o.org_id === id);
+  if (!org) return;
+  ({ rename: renameOrg, password: passwordOrg, sample: sampleOrg, toggle: toggleOrg })[btn.dataset.act](org);
+});
+
+// ===== モーダル =====
+function modal(html) {
+  $('modalRoot').innerHTML = `<div class="ovl"><div class="box">${html}</div></div>`;
+  return $('modalRoot').querySelector('.box');
+}
+function closeModal() { $('modalRoot').innerHTML = ''; }
+
+function confirmDialog(text, okLabel, danger) {
+  return new Promise(resolve => {
+    const box = modal(`<p>${esc(text)}</p><div class="box-btns"><button class="btn" data-r="0">キャンセル</button><button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-r="1">${esc(okLabel)}</button></div>`);
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-r]');
+      if (b) { closeModal(); resolve(b.dataset.r === '1'); }
+    });
+  });
+}
+
+function showPassword(org, password, title) {
+  const box = modal(`<h2>${esc(title)}</h2>
+    <p>${esc(org.name)}（${esc(org.org_id)}）のパスワードです。</p>
+    <div class="pw" id="pwShown">${esc(password)}</div>
+    <div class="warn">このパスワードは再表示できません。いまコピーして、団体の担当者に伝えてください。</div>
+    <div class="box-btns"><button class="btn" id="pwCopy">コピー</button><button class="btn btn-primary" id="pwClose">閉じる</button></div>`);
+  box.querySelector('#pwCopy').addEventListener('click', async (e) => {
+    try { await navigator.clipboard.writeText(password); e.target.textContent = 'コピーしました'; }
+    catch {
+      const r = document.createRange(); r.selectNodeContents(box.querySelector('#pwShown'));
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      e.target.textContent = '選択しました（コピーしてください）';
+    }
+  });
+  box.querySelector('#pwClose').addEventListener('click', closeModal);
+}
+
+// ===== 操作 =====
+function renameOrg(org) {
+  const box = modal(`<h2>団体名の変更</h2><div class="field"><label>団体名</label><input type="text" id="rnName" value="${esc(org.name)}"></div>
+    <div class="err" id="rnErr"></div><div class="box-btns"><button class="btn" data-r="0">キャンセル</button><button class="btn btn-primary" data-r="1">保存</button></div>`);
+  box.querySelector('#rnName').focus();
+  box.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-r]');
+    if (!b) return;
+    if (b.dataset.r === '0') { closeModal(); return; }
+    const r = await adm(`/orgs/${encodeURIComponent(org.org_id)}`, 'PUT', { name: box.querySelector('#rnName').value });
+    if (!r.ok) { box.querySelector('#rnErr').textContent = errText(r); return; }
+    closeModal(); flash('団体名を変更しました'); loadOrgs();
+  });
+}
+
+function passwordOrg(org) {
+  const box = modal(`<h2>パスワードの再発行・解除</h2>
+    <p>${esc(org.name)}（${esc(org.org_id)}）。変更すると、いまログインしている人は全員ログインし直しになります。</p>
+    <div class="radios" style="margin-bottom:10px;">
+      <label><input type="radio" name="pm" value="gen" checked> 自動生成</label>
+      <label><input type="radio" name="pm" value="input"> 入力する</label>
+      <label><input type="radio" name="pm" value="remove"> 解除（パスワードなし）</label>
+    </div>
+    <input type="text" id="pmPw" placeholder="6文字以上" hidden>
+    <div class="err" id="pmErr"></div>
+    <div class="box-btns"><button class="btn" data-r="0">キャンセル</button><button class="btn btn-primary" data-r="1">実行</button></div>`);
+  const mode = () => box.querySelector('input[name=pm]:checked').value;
+  box.addEventListener('change', () => { box.querySelector('#pmPw').hidden = mode() !== 'input'; });
+  box.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-r]');
+    if (!b) return;
+    if (b.dataset.r === '0') { closeModal(); return; }
+    const m = mode();
+    const body = m === 'gen' ? { generate_password: true } : m === 'remove' ? { remove: true } : { password: box.querySelector('#pmPw').value };
+    const r = await adm(`/orgs/${encodeURIComponent(org.org_id)}/password`, 'POST', body);
+    if (!r.ok) { box.querySelector('#pmErr').textContent = errText(r); return; }
+    closeModal();
+    if (r.data.password) showPassword(org, r.data.password, '新しいパスワード');
+    else flash(m === 'remove' ? 'パスワードを解除しました' : 'パスワードを変更しました');
+    loadOrgs();
+  });
+}
+
+async function sampleOrg(org) {
+  if (!(await confirmDialog(`「${org.name}」にサンプルデータ（拠点・機材・イベントなど）を入れます。空の団体にだけ入れられます。`, '入れる', false))) return;
+  const r = await adm(`/orgs/${encodeURIComponent(org.org_id)}/sample-data`, 'POST');
+  if (!r.ok) { flash(errText(r), 'ng'); return; }
+  flash(r.data.already ? 'すでにサンプルデータが入っています' : 'サンプルデータを入れました');
+  loadOrgs();
+}
+
+async function toggleOrg(org) {
+  const off = !!org.archived_at;
+  const ok = await confirmDialog(
+    off ? `「${org.name}」を復活します。` : `「${org.name}」を停止します。停止すると、この団体の画面は使えなくなります（データは残ります）。`,
+    off ? '復活する' : '停止する', !off);
+  if (!ok) return;
+  const r = off ? await adm(`/orgs/${encodeURIComponent(org.org_id)}/restore`, 'POST') : await adm(`/orgs/${encodeURIComponent(org.org_id)}`, 'DELETE');
+  if (!r.ok) { flash(errText(r), 'ng'); return; }
+  flash(off ? '復活しました' : '停止しました');
+  loadOrgs();
+}
+
+// ===== 作成フォーム =====
+function validateId(v) {
+  if (!v) return '';
+  if (v.length < 3 || v.length > 30) return '3〜30文字にしてください';
+  if (!/^[a-z0-9-]+$/.test(v)) return '小文字の英数字とハイフンだけが使えます';
+  if (!ID_RE.test(v)) return '先頭と末尾は英数字にしてください';
+  if (RESERVED.includes(v)) return `「${v}」は予約語のため使えません`;
+  if (orgs.some(o => o.org_id === v)) return 'すでに使われています';
+  return '';
+}
+function updateCreateState() {
+  const id = $('cId').value.trim();
+  const msg = validateId(id);
+  const hint = $('cIdHint');
+  hint.className = 'hint' + (id ? (msg ? ' ng' : ' ok') : '');
+  hint.textContent = !id ? '' : msg || `OK: ${orgUrl(id)}`;
+  $('createBtn').disabled = !id || !!msg || !$('cName').value.trim();
+}
+['cId', 'cName'].forEach(i => $(i).addEventListener('input', updateCreateState));
+document.querySelectorAll('input[name=pwMode]').forEach(r => r.addEventListener('change', () => {
+  $('cPw').hidden = document.querySelector('input[name=pwMode]:checked').value !== 'input';
+}));
+
+$('createForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('createErr').textContent = '';
+  const body = { org_id: $('cId').value.trim(), name: $('cName').value.trim() };
+  const mode = document.querySelector('input[name=pwMode]:checked').value;
+  if (mode === 'gen') body.generate_password = true;
+  if (mode === 'input') body.password = $('cPw').value;
+  $('createBtn').disabled = true;
+  const r = await adm('/orgs', 'POST', body);
+  if (!r.ok) { $('createErr').textContent = errText(r); updateCreateState(); return; }
+  const created = { org_id: body.org_id, name: body.name };
+  $('createForm').reset(); $('cPw').hidden = true; updateCreateState();
+  flash('団体を作成しました');
+  await loadOrgs();
+  if (r.data.password) showPassword(created, r.data.password, '団体を作成しました');
+});
+
+// ===== 起動 =====
+(async function init() {
+  if (!secret) { showGate(''); return; }
+  const r = await adm('/orgs');
+  if (!r.ok) { showGate(errText(r)); return; }
+  enterApp(r.data);
+})();
+</script>
+</body>
+</html>

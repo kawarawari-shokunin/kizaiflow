@@ -130,6 +130,7 @@ import scanHtml    from '../../pages/scan.html';
 import driverHtml  from '../../pages/driver.html';
 import signageHtml from '../../pages/signage.html';
 import manageHtml  from '../../pages/manage.html';
+import adminConsoleHtml from '../../pages/admin-console.html';
 import driverSw       from '../../pages/driver-sw.js';
 import driverManifest from '../../pages/driver.webmanifest';
 import loginJs        from '../../pages/login.js';
@@ -140,6 +141,7 @@ app.get('/scan',    (c) => c.html(scanHtml as string));
 app.get('/driver',  (c) => c.html(driverHtml as string));
 app.get('/signage', (c) => c.html(signageHtml as string));
 app.get('/manage',  (c) => c.html(manageHtml as string));
+app.get('/admin-console', (c) => c.html(adminConsoleHtml as string));
 app.get('/driver-sw.js', (c) => c.body(driverSw, 200, {
   'Content-Type': 'application/javascript; charset=utf-8',
   'Cache-Control': 'no-cache',
