@@ -5,15 +5,17 @@ import type { AppType } from '../types';
 // サブドメインからorg_idを抽出
 // {org}.app.kizaiflow.dev  → org_id = "{org}"  (本番)
 // {org}.dev.kizaiflow.dev  → org_id = "{org}"  (検証)
-// localhost / 127.0.0.1    → org_id = "dev"    (ローカル開発)
+// localhost / 127.0.0.1    → org_id = "dev"    (ローカル開発のみ)
+// 上記以外のホスト(app.kizaiflow.dev, workers.dev 等)は団体なし("")。団体のデータには触れない
 export async function getOrgId(c: Context<AppType>, next: Next) {
-  const host = c.req.header('host') || '';
-  let orgId = 'dev';
+  const host = (c.req.header('host') || '').toLowerCase();
+  let orgId = '';
 
-  // {org}.app.kizaiflow.dev または {org}.dev.kizaiflow.dev
-  const match = host.match(/^([^.]+)\.(app|dev)\.kizaiflow\.dev/);
+  const match = host.match(/^([^.]+)\.(app|dev)\.kizaiflow\.dev(:\d+)?$/);
   if (match) {
     orgId = match[1];
+  } else if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) {
+    orgId = 'dev';
   }
 
   c.set('orgId', orgId);
