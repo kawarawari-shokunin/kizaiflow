@@ -49,7 +49,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .card-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .card-hd .card-title { margin-bottom: 0; }
 .hint { font-size: 12px; color: var(--muted); margin: 6px 0 10px; line-height: 1.6; }
-select, input[type="text"], input[type="search"], input[type="password"], input[type="file"] {
+select, input[type="text"], input[type="search"], input[type="password"], input[type="file"], input[type="date"], input[type="number"] {
   width: 100%; padding: 10px 12px; background: var(--bg2); color: var(--text);
   border: 1px solid var(--border); border-radius: 8px; font-size: 15px; min-height: 42px;
 }
@@ -74,9 +74,9 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; font-size: 13px; color: var(--muted); }
 .empty { color: var(--muted); padding: 10px 0; }
 
-#eqModal, #locModal, #fmModal { display: none; position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,0.85);
+#eqModal, #locModal, #fmModal, #tplModal, #snpModal, #csmModal { display: none; position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,0.85);
   align-items: center; justify-content: center; overflow-y: auto; padding: 16px; }
-#eqModal.show, #locModal.show, #fmModal.show { display: flex; }
+#eqModal.show, #locModal.show, #fmModal.show, #tplModal.show, #snpModal.show, #csmModal.show { display: flex; }
 .crud-modal-box { background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; padding: 24px; width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; }
 .crud-modal-title { font-size: 18px; font-weight: bold; margin-bottom: 16px; color: var(--blue); }
 .crud-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
@@ -115,6 +115,32 @@ table.pv th { color: var(--muted); font-weight: normal; }
 #flashMsg.ok   { background: #0f2a1a; color: var(--ok);   border: 1px solid var(--ok); }
 #flashMsg.warn { background: #2a210f; color: var(--warn); border: 1px solid var(--warn); }
 #flashMsg.ng   { background: #2a1010; color: var(--ng);   border: 1px solid var(--ng); }
+
+.crud-modal-box.wide { max-width: 580px; }
+.subhd { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin: 14px 0 6px; }
+.step-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px dashed var(--border); }
+.step-row select { width: auto; min-height: 36px; padding: 6px 8px; font-size: 14px; }
+.step-row .st-name { flex: 1 1 100%; min-height: 38px; padding: 6px 10px; font-size: 14px; }
+.mini { padding: 4px 10px; min-width: 34px; min-height: 36px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
+.mini:disabled { opacity: .3; cursor: default; }
+.mini.danger { color: var(--ng); border-color: var(--ng); margin-left: auto; }
+.scroll-box { max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px; background: var(--bg3); }
+.pick-list { border: 1px solid var(--border); border-radius: 8px; background: var(--bg3); margin-top: 4px; max-height: 180px; overflow-y: auto; }
+.pick-item { padding: 8px 10px; cursor: pointer; border-bottom: 1px solid var(--border); font-size: 13px; }
+.pick-item:last-child { border-bottom: none; }
+.tag { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.inline-in { width: 76px !important; min-height: 34px !important; padding: 4px 8px !important; font-size: 14px !important; text-align: right; }
+.stk-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.stk-row .stk-name { flex: 1 1 120px; min-width: 0; font-size: 14px; }
+.stk-row label { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+.jan-chip { display: inline-flex; align-items: center; gap: 6px; margin: 0 6px 6px 0; padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-radius: 14px; font-size: 13px; background: var(--bg3); font-family: monospace; }
+.jan-chip button { border: none; background: transparent; color: var(--ng); cursor: pointer; font-size: 14px; padding: 0 4px; }
+.inline-check { flex-direction: row !important; align-items: center; gap: 10px !important; }
+.inline-check input { width: 18px !important; height: 18px; cursor: pointer; }
+.inline-check label { margin-bottom: 0; cursor: pointer; text-transform: none !important; font-size: 14px !important; color: var(--text) !important; }
+.filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.filters .crud-field { margin-bottom: 0; }
+table.pv.log td.wrap { white-space: normal; min-width: 90px; }
 
 @media (max-width: 767px) {
   #sideNav { display: none; }
@@ -178,6 +204,72 @@ table.pv th { color: var(--muted); font-weight: normal; }
       </div>
     </section>
 
+    <section class="sec" id="sec-cpt">
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">CPテンプレート <span id="tplCount" style="text-transform:none;"></span></div>
+          <button class="crud-add-btn" onclick="openTplModal()">＋ 追加</button>
+        </div>
+        <div class="hint">イベントに日程を追加するときに使う、チェックポイント（CP）の並びのひな形です。A・Bなどの「拠点の役割」は、日程を追加するときに実際の拠点を選びます。</div>
+        <div id="tplList"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="sec-snp">
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">スニペット（機材セット） <span id="snpCount" style="text-transform:none;"></span></div>
+          <button class="crud-add-btn" onclick="openSnpModal()">＋ 追加</button>
+        </div>
+        <div class="hint">「PA基本セット」のように、よく使う機材・消耗品の組み合わせです。イベントの持ち出しリストへ、まとめて追加できます。</div>
+        <div id="snpList"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="sec-csm">
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">消耗品 <span id="csmCount" style="text-transform:none;"></span></div>
+          <button class="crud-add-btn" onclick="openCsmModal()">＋ 追加</button>
+        </div>
+        <div class="toolbar"><input type="search" id="csmSearch" placeholder="名前・規格・JANコードで検索..." oninput="renderCsm()"></div>
+        <div id="csmList"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="sec-arc">
+      <div class="card">
+        <div class="card-title">アーカイブ（削除したものの復元）</div>
+        <div class="seg" id="arcKinds"></div>
+        <div id="arcList"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="sec-log">
+      <div class="card">
+        <div class="card-title">ログ</div>
+        <div class="seg">
+          <button class="seg-btn active" id="logKindMove" onclick="setLogKind('move')">出納ログ</button>
+          <button class="seg-btn" id="logKindSimple" onclick="setLogKind('simple')">単発出納</button>
+        </div>
+        <div class="filters">
+          <div class="crud-field"><label>開始日</label><input type="date" id="logFrom" onchange="logChanged()"></div>
+          <div class="crud-field"><label>終了日</label><input type="date" id="logTo" onchange="logChanged()"></div>
+          <div class="crud-field"><label>機材（ID・名前）</label><input type="search" id="logQ" placeholder="例: MXR-001" oninput="logChanged(true)"></div>
+          <div class="crud-field"><label id="logActionLabel">アクション</label><select id="logAction" onchange="logChanged()"></select></div>
+          <div class="crud-field"><label>作業者</label><input type="search" id="logOp" oninput="logChanged(true)"></div>
+        </div>
+        <div class="opt-group" style="margin-top:0;"><label><input type="checkbox" id="logArch" onchange="logChanged()">アーカイブ済み（古いログ）も含める</label></div>
+        <div class="row-btns" style="margin-bottom:8px;">
+          <button class="btn btn-ghost" onclick="clearLogFilters()">絞り込みを解除</button>
+          <button class="btn btn-primary" onclick="exportLogCsv()">CSVで書き出し</button>
+        </div>
+        <div class="hint" id="logSummary"></div>
+        <div class="tbl-wrap"><table class="pv log"><thead id="logHead"></thead><tbody id="logBody"></tbody></table></div>
+        <div class="pager" id="logPager"></div>
+      </div>
+    </section>
+
     <section class="sec" id="sec-csv">
       <div class="card">
         <div class="card-title">書き出し</div>
@@ -210,6 +302,71 @@ table.pv th { color: var(--muted); font-weight: normal; }
 </div>
 
 <div id="flashMsg"></div>
+
+<!-- CPテンプレートモーダル -->
+<div id="tplModal">
+  <div class="crud-modal-box wide">
+    <div class="crud-modal-title" id="tplTitle"></div>
+    <div class="crud-field"><label>名前 *</label><input id="tplName" placeholder="例: 会場往復（部室→会場→部室）"></div>
+    <div class="subhd">ステップ <span id="tplStepCount"></span>（上から順に並びます）</div>
+    <div class="hint">拠点の役割: A=出発側の拠点、B=到着側の拠点、C以降=経由先など。実際の拠点は、イベントに日程を追加するときに選びます。</div>
+    <div id="tplSteps"></div>
+    <div class="row-btns">
+      <button class="crud-add-btn" onclick="addTplStep()">＋ ステップ追加</button>
+      <button class="crud-add-btn" onclick="fillStdTpl()">標準の4ステップを入れる</button>
+    </div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeTplModal()">キャンセル</button>
+      <button class="crud-btn-save" onclick="saveTpl()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- スニペットモーダル -->
+<div id="snpModal">
+  <div class="crud-modal-box wide">
+    <div class="crud-modal-title" id="snpTitle"></div>
+    <div class="crud-field"><label>名前 *</label><input id="snpName" placeholder="例: PA基本セット"></div>
+    <div class="crud-field"><label>備考</label><input id="snpNote" placeholder="任意"></div>
+    <div class="subhd">機材 <span id="snpEqCount"></span></div>
+    <div id="snpEqLines" class="scroll-box"></div>
+    <input type="search" id="snpEqSearch" placeholder="機材を検索して追加（名前・ID・型番）" oninput="renderSnpPick()" style="margin-top:8px;">
+    <div id="snpPick"></div>
+    <div class="toolbar" style="margin-top:8px;">
+      <select id="snpCat"></select>
+      <button class="btn btn-ghost" onclick="addSnpCategory()">このカテゴリの機材をまとめて追加</button>
+    </div>
+    <div class="subhd">消耗品 <span id="snpCsmCount"></span></div>
+    <div id="snpCsmLines"></div>
+    <div class="toolbar">
+      <select id="snpCsmSel"></select>
+      <input type="number" id="snpCsmQty" value="1" min="1" max="9999" style="flex:0 0 84px;">
+      <button class="btn btn-ghost" onclick="addSnpConsumable()">追加</button>
+    </div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeSnpModal()">キャンセル</button>
+      <button class="crud-btn-save" onclick="saveSnp()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 消耗品モーダル -->
+<div id="csmModal">
+  <div class="crud-modal-box wide">
+    <div class="crud-modal-title" id="csmTitle"></div>
+    <div class="crud-field"><label>名前 *</label><input id="csmName" placeholder="例: ガムテープ"></div>
+    <div class="crud-field"><label>規格・補足</label><input id="csmSpec" placeholder="例: 黒 50mm"></div>
+    <div class="crud-field"><label>単位</label><input id="csmUnit" placeholder="個"></div>
+    <div class="crud-field inline-check"><input type="checkbox" id="csmStock" onchange="onCsmFlags()"><label for="csmStock">在庫を管理する</label></div>
+    <div class="crud-field inline-check"><input type="checkbox" id="csmCond" onchange="onCsmFlags()"><label for="csmCond">新品・使用済みを分けて管理する</label></div>
+    <div id="csmJanBox"></div>
+    <div id="csmStockBox"></div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeCsmModal()">キャンセル</button>
+      <button class="crud-btn-save" onclick="saveCsm()">保存</button>
+    </div>
+  </div>
+</div>
 
 <!-- 汎用フォームモーダル -->
 <div id="fmModal">
@@ -302,13 +459,19 @@ table.pv th { color: var(--muted); font-weight: normal; }
 <script>
 const API = '';
 const enc = encodeURIComponent;
-const G = { equipment: [], locations: [], operators: [], org: null };
+const G = { equipment: [], locations: [], operators: [], consumables: [], org: null, loaded: false };
+let curSec = 'org';
 const EQ = { page: 0, size: 50 };
 const SECTIONS = [
   { k: 'org', icon: '⚙️', t: '団体設定' },
   { k: 'eq',  icon: '🎛', t: '機材' },
   { k: 'loc', icon: '📍', t: '拠点' },
   { k: 'op',  icon: '👤', t: '作業者' },
+  { k: 'cpt', icon: '🧭', t: 'CPテンプレート' },
+  { k: 'snp', icon: '📦', t: 'スニペット' },
+  { k: 'csm', icon: '🔋', t: '消耗品' },
+  { k: 'arc', icon: '♻️', t: 'アーカイブ' },
+  { k: 'log', icon: '📜', t: 'ログ' },
   { k: 'csv', icon: '📥', t: 'データ移行（CSV）' },
 ];
 
@@ -340,10 +503,11 @@ async function loadAll() {
   G.equipment = d.equipment || [];
   G.locations = d.locations || [];
   G.operators = d.operators || [];
+  G.consumables = d.consumables || [];
   return true;
 }
 function renderAll() {
-  renderEq(); renderLoc(); renderOps(); renderCsvCounts();
+  renderEq(); renderLoc(); renderOps(); renderCsm(); renderCsvCounts();
 }
 function showSection(k) {
   if (!SECTIONS.some(s => s.k === k)) k = 'org';
@@ -351,7 +515,10 @@ function showSection(k) {
   document.querySelectorAll('#sideNav .sn-link').forEach(b => b.classList.toggle('active', b.dataset.k === k));
   document.getElementById('sectionSel').value = k;
   history.replaceState(null, '', '#' + k);
+  curSec = k;
+  if (G.loaded) LAZY[k]?.();
 }
+window.addEventListener('hashchange', () => showSection(location.hash.slice(1)));
 window.onload = async function () {
   document.getElementById('sideNav').innerHTML = SECTIONS.map(s =>
     `<button class="sn-link" data-k="${s.k}" onclick="showSection('${s.k}')"><span class="sn-icon">${s.icon}</span>${esc(s.t)}</button>`).join('');
@@ -361,6 +528,8 @@ window.onload = async function () {
   const ok = await loadAll();
   if (!ok) { showFlash('ng', '読み込めませんでした'); return; }
   renderAll();
+  G.loaded = true;
+  LAZY[curSec]?.();
   await loadOrg();
   document.getElementById('loadingDot').classList.add('ok');
 };
@@ -597,7 +766,7 @@ async function saveEq() {
   showFlash('ok', wasEdit ? '更新しました' : `追加しました（${newId}）`);
 }
 async function deleteEq(id) {
-  if (!confirm(`「${G.equipment.find(e => e.id === id)?.name || id}」を削除しますか？`)) return;
+  if (!confirm(`「${G.equipment.find(e => e.id === id)?.name || id}」を削除しますか？\n（「アーカイブ」から復元できます）`)) return;
   const res = await apiFetch(`/api/equipment/${enc(id)}`, 'DELETE');
   if (!res) { showFlash('ng', '削除に失敗しました'); return; }
   G.equipment = G.equipment.filter(e => e.id !== id);
@@ -673,7 +842,7 @@ async function deleteLoc(id) {
   const loc = G.locations.find(l => l.id === id);
   const n = G.equipment.filter(e => e.current_loc === id || e.home_loc === id).length;
   const warn = n ? `\nこの拠点を現在地・定置場所にしている機材が${n}件あります。` : '';
-  if (!confirm(`「${loc?.name || id}」を削除しますか？\nチェックポイントや機材からの参照は残り、拠点名の代わりにIDが表示されます。${warn}`)) return;
+  if (!confirm(`「${loc?.name || id}」を削除しますか？\nチェックポイントや機材からの参照は残ります。「アーカイブ」から復元できます。${warn}`)) return;
   const res = await apiFetch(`/api/locations/${enc(id)}`, 'DELETE');
   if (!res) { showFlash('ng', '削除に失敗しました'); return; }
   G.locations = G.locations.filter(l => l.id !== id);
@@ -707,11 +876,564 @@ function openOpForm(op = null) {
   });
 }
 async function deleteOp(id) {
-  if (!confirm(`「${G.operators.find(o => o.id === id)?.name || id}」を削除しますか？`)) return;
+  if (!confirm(`「${G.operators.find(o => o.id === id)?.name || id}」を削除しますか？\n（「アーカイブ」から復元できます）`)) return;
   if (!await apiFetch(`/api/operators/${enc(id)}`, 'DELETE')) { showFlash('ng', '削除に失敗しました'); return; }
   G.operators = G.operators.filter(o => o.id !== id);
   renderOps();
   showFlash('ok', '削除しました');
+}
+
+// ===== 追加項目: 共通 =====
+async function apiRaw(path, method = 'GET', body = null) {
+  try {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body) opts.body = JSON.stringify(body);
+    const res = await fetch(API + path, opts);
+    let data = null;
+    try { data = await res.json(); } catch {}
+    return { ok: res.ok, status: res.status, data };
+  } catch { return { ok: false, status: 0, data: null }; }
+}
+const jparse = s => { try { return JSON.parse(s) || []; } catch { return []; } };
+const fmtTs = iso => toJst(iso).slice(0, 16);
+const eqById = id => G.equipment.find(e => e.id === id);
+const csmById = id => G.consumables.find(c => c.id === id);
+const closeModalEl = id => document.getElementById(id).classList.remove('show');
+const LAZY = { cpt: () => loadTemplates(), snp: () => loadSnippets(), csm: () => refreshConsumables(), arc: () => loadArchive(), log: () => loadLogs() };
+
+// ===== CPテンプレート =====
+const T = { list: [], cur: null };
+const autoLabel = d => (d === '発' ? '出発' : '到着');
+const mkStep = (direction, role, name) => ({ direction, loc_role: role, name: name ?? autoLabel(direction), auto: name === undefined || name === autoLabel(direction) });
+async function loadTemplates() {
+  const r = await apiFetch('/api/snippets/cp-templates');
+  if (!r) return;
+  T.list = r.map(t => ({ ...t, steps: jparse(t.steps) }));
+  renderTemplates();
+}
+function renderTemplates() {
+  document.getElementById('tplCount').textContent = `（${T.list.length}件）`;
+  document.getElementById('tplList').innerHTML = T.list.map(t => `<div class="crud-row">
+    <div class="crud-row-info">
+      <div class="crud-row-name">${esc(t.name)}</div>
+      <div class="crud-row-sub">${t.steps.length}ステップ: ${esc(t.steps.map(s => (s.loc_role || '') + s.direction).join(' → '))}</div>
+    </div>
+    <button class="crud-edit-btn" onclick="openTplModal('${esc(t.id)}')">編集</button>
+    <button class="crud-del-btn" onclick="deleteTpl('${esc(t.id)}')">削除</button>
+  </div>`).join('') || '<div class="empty">テンプレートなし。「＋ 追加」から作れます</div>';
+}
+function stdSteps() { return [mkStep('発', 'A'), mkStep('着', 'B'), mkStep('発', 'B'), mkStep('着', 'A')]; }
+function openTplModal(id) {
+  const t = id ? T.list.find(x => x.id === id) : null;
+  T.cur = { id: t?.id || null, steps: t ? t.steps.map(s => mkStep(s.direction, s.loc_role, s.name)) : stdSteps() };
+  document.getElementById('tplTitle').textContent = t ? 'テンプレートを編集' : 'テンプレートを追加';
+  document.getElementById('tplName').value = t?.name || '';
+  renderTplSteps();
+  document.getElementById('tplModal').classList.add('show');
+}
+function closeTplModal() { closeModalEl('tplModal'); T.cur = null; }
+function renderTplSteps() {
+  const n = T.cur.steps.length;
+  document.getElementById('tplStepCount').textContent = `${n}/20`;
+  document.getElementById('tplSteps').innerHTML = T.cur.steps.map((s, i) => {
+    const roles = 'ABCDEF'.split('');
+    if (!roles.includes(s.loc_role)) roles.push(s.loc_role);
+    return `<div class="step-row">
+      <button class="mini" ${i === 0 ? 'disabled' : ''} onclick="moveTplStep(${i}, -1)">↑</button>
+      <button class="mini" ${i === n - 1 ? 'disabled' : ''} onclick="moveTplStep(${i}, 1)">↓</button>
+      <select onchange="setTplDir(${i}, this.value)">
+        <option value="発"${s.direction === '発' ? ' selected' : ''}>発</option>
+        <option value="着"${s.direction === '着' ? ' selected' : ''}>着</option>
+      </select>
+      <select onchange="T.cur.steps[${i}].loc_role = this.value">${roles.map(r => `<option value="${esc(r)}"${s.loc_role === r ? ' selected' : ''}>役割 ${esc(r)}</option>`).join('')}</select>
+      <button class="mini danger" onclick="removeTplStep(${i})">✕</button>
+      <input type="text" class="st-name" value="${esc(s.name)}" placeholder="内容（例: 出発）" oninput="setTplName(${i}, this.value)">
+    </div>`;
+  }).join('');
+}
+function moveTplStep(i, d) {
+  const a = T.cur.steps, j = i + d;
+  if (j < 0 || j >= a.length) return;
+  [a[i], a[j]] = [a[j], a[i]];
+  renderTplSteps();
+}
+function setTplDir(i, dir) {
+  const s = T.cur.steps[i];
+  s.direction = dir;
+  if (s.auto) s.name = autoLabel(dir);
+  renderTplSteps();
+}
+function setTplName(i, v) {
+  const s = T.cur.steps[i];
+  s.name = v;
+  s.auto = v === autoLabel(s.direction);
+}
+function addTplStep() {
+  const a = T.cur.steps;
+  if (a.length >= 20) { showFlash('warn', 'ステップは20個までです'); return; }
+  const last = a[a.length - 1];
+  a.push(mkStep(last && last.direction === '発' ? '着' : '発', last?.loc_role || 'A'));
+  renderTplSteps();
+}
+function removeTplStep(i) {
+  if (T.cur.steps.length <= 1) { showFlash('warn', 'ステップは1個以上必要です'); return; }
+  T.cur.steps.splice(i, 1);
+  renderTplSteps();
+}
+function fillStdTpl() { T.cur.steps = stdSteps(); renderTplSteps(); }
+async function saveTpl() {
+  const name = document.getElementById('tplName').value.trim();
+  if (!name) { showFlash('ng', 'テンプレート名を入力してください'); return; }
+  const steps = T.cur.steps;
+  if (steps.length < 1 || steps.length > 20) { showFlash('ng', 'ステップは1〜20個にしてください'); return; }
+  const body = { name, steps: steps.map(s => ({ name: (s.name || '').trim() || autoLabel(s.direction), direction: s.direction, loc_role: s.loc_role })) };
+  const editing = !!T.cur.id;
+  const r = editing ? await apiRaw(`/api/snippets/cp-templates/${enc(T.cur.id)}`, 'PUT', body) : await apiRaw('/api/snippets/cp-templates', 'POST', body);
+  if (!r.ok) { showFlash('ng', r.status === 400 ? '入力内容を確認してください（名前・ステップ）' : '保存に失敗しました'); return; }
+  closeTplModal();
+  await loadTemplates();
+  showFlash('ok', editing ? '更新しました' : '追加しました');
+}
+async function deleteTpl(id) {
+  if (!confirm(`テンプレート「${T.list.find(t => t.id === id)?.name || id}」を削除しますか？\n（すでに作った日程やCPは変わりません）`)) return;
+  const r = await apiRaw(`/api/snippets/cp-templates/${enc(id)}`, 'DELETE');
+  if (!r.ok) { showFlash('ng', '削除に失敗しました'); return; }
+  await loadTemplates();
+  showFlash('ok', '削除しました');
+}
+
+// ===== スニペット =====
+const S = { list: [], cur: null };
+async function loadSnippets() {
+  const r = await apiFetch('/api/snippets');
+  if (!r) return;
+  S.list = r;
+  renderSnippets();
+}
+function renderSnippets() {
+  document.getElementById('snpCount').textContent = `（${S.list.length}件）`;
+  document.getElementById('snpList').innerHTML = S.list.map(s => `<div class="crud-row">
+    <div class="crud-row-info">
+      <div class="crud-row-name">${esc(s.name)}</div>
+      <div class="crud-row-sub">機材${s.equipment_count || 0}件 · 消耗品${s.consumable_count || 0}件${s.note ? ' · ' + esc(s.note) : ''}</div>
+    </div>
+    <button class="crud-edit-btn" onclick="openSnpModal('${esc(s.id)}')">編集</button>
+    <button class="crud-del-btn" onclick="deleteSnp('${esc(s.id)}')">削除</button>
+  </div>`).join('') || '<div class="empty">スニペットなし。「＋ 追加」から作れます</div>';
+}
+const snpHas = key => S.cur.lines.some(l => l.key === key);
+function snpPush(type, itemId, qty) {
+  const key = type + '|' + itemId;
+  if (snpHas(key)) return false;
+  S.cur.lines.push({ key, id: null, item_type: type, item_id: itemId, quantity: qty, orig: qty });
+  return true;
+}
+async function openSnpModal(id) {
+  let cur = { id: null, name: '', note: '', lines: [], removed: [] };
+  if (id) {
+    const d = await apiFetch(`/api/snippets/${enc(id)}`);
+    if (!d) { showFlash('ng', '読み込めませんでした'); return; }
+    cur = { id, name: d.name, note: d.note || '', removed: [], lines: d.lines.map(l => ({
+      key: l.item_type + '|' + l.item_id, id: l.id, item_type: l.item_type, item_id: l.item_id, quantity: l.quantity || 1, orig: l.quantity || 1 })) };
+  }
+  S.cur = cur;
+  document.getElementById('snpTitle').textContent = id ? 'スニペットを編集' : 'スニペットを追加';
+  document.getElementById('snpName').value = cur.name;
+  document.getElementById('snpNote').value = cur.note;
+  document.getElementById('snpEqSearch').value = '';
+  const cats = [...new Set(G.equipment.map(e => e.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
+  const catSel = document.getElementById('snpCat');
+  catSel.innerHTML = cats.map(c => `<option value="${esc(c)}">${esc(c)}（${G.equipment.filter(e => e.category === c).length}件）</option>`).join('') || '<option value="">カテゴリなし</option>';
+  document.getElementById('snpCsmQty').value = 1;
+  renderSnpLines();
+  document.getElementById('snpModal').classList.add('show');
+}
+function closeSnpModal() { closeModalEl('snpModal'); S.cur = null; }
+function renderSnpLines() {
+  const eq = S.cur.lines.filter(l => l.item_type === 'equipment');
+  const cs = S.cur.lines.filter(l => l.item_type === 'consumable');
+  document.getElementById('snpEqCount').textContent = `（${eq.length}件）`;
+  document.getElementById('snpEqLines').innerHTML = eq.map(l => {
+    const e = eqById(l.item_id);
+    return `<div class="crud-row">
+      <div class="crud-row-info"><div class="crud-row-name">${esc(e?.name || l.item_id)}</div>
+        <div class="crud-row-sub">${esc(l.item_id)}${e?.category ? ' · ' + esc(e.category) : ''}${e ? '' : ' · （削除済みまたは不明）'}</div></div>
+      <button class="crud-del-btn" onclick="removeSnpLine('${esc(l.key)}')">外す</button></div>`;
+  }).join('') || '<div class="empty">機材なし</div>';
+  document.getElementById('snpCsmCount').textContent = `（${cs.length}件）`;
+  document.getElementById('snpCsmLines').innerHTML = cs.map(l => {
+    const c = csmById(l.item_id);
+    return `<div class="crud-row">
+      <div class="crud-row-info"><div class="crud-row-name">${esc(c?.name || l.item_id)}</div>
+        <div class="crud-row-sub">${esc(l.item_id)}${c?.spec ? ' · ' + esc(c.spec) : ''}</div></div>
+      <input type="number" class="inline-in" min="1" max="9999" value="${esc(l.quantity)}" oninput="setSnpQty('${esc(l.key)}', this.value)">
+      <span class="crud-row-sub">${esc(c?.unit || '個')}</span>
+      <button class="crud-del-btn" onclick="removeSnpLine('${esc(l.key)}')">外す</button></div>`;
+  }).join('') || '<div class="empty">消耗品なし</div>';
+  const csSel = document.getElementById('snpCsmSel');
+  const opts = G.consumables.filter(c => !snpHas('consumable|' + c.id));
+  csSel.innerHTML = opts.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.spec ? '（' + esc(c.spec) + '）' : ''}</option>`).join('') || '<option value="">追加できる消耗品なし</option>';
+  renderSnpPick();
+}
+function renderSnpPick() {
+  const q = document.getElementById('snpEqSearch').value.trim().toLowerCase();
+  const box = document.getElementById('snpPick');
+  if (!q) { box.innerHTML = ''; return; }
+  const hits = G.equipment.filter(e => !snpHas('equipment|' + e.id) &&
+    ((e.name || '').toLowerCase().includes(q) || (e.id || '').toLowerCase().includes(q) || (e.model_no || '').toLowerCase().includes(q)));
+  box.innerHTML = hits.length
+    ? `<div class="pick-list">${hits.slice(0, 8).map(e => `<div class="pick-item" onclick="addSnpEq('${esc(e.id)}')">${esc(e.name)} <span class="crud-row-sub">${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}</span></div>`).join('')}
+       ${hits.length > 8 ? `<div class="pick-item" style="cursor:default;color:var(--muted);">ほか${hits.length - 8}件（絞り込んでください）</div>` : ''}</div>`
+    : '<div class="hint">該当する機材がありません（追加済みのものは出ません）</div>';
+}
+function addSnpEq(id) { snpPush('equipment', id, 1); renderSnpLines(); }
+function addSnpCategory() {
+  const cat = document.getElementById('snpCat').value;
+  if (!cat) return;
+  const all = G.equipment.filter(e => e.category === cat);
+  let added = 0;
+  all.forEach(e => { if (snpPush('equipment', e.id, 1)) added++; });
+  renderSnpLines();
+  showFlash(added ? 'ok' : 'warn', added ? `${added}件を追加しました${all.length - added ? `（${all.length - added}件は追加済み）` : ''}` : 'すべて追加済みです');
+}
+function addSnpConsumable() {
+  const id = document.getElementById('snpCsmSel').value;
+  const qty = Number(document.getElementById('snpCsmQty').value);
+  if (!id) return;
+  if (!Number.isInteger(qty) || qty < 1 || qty > 9999) { showFlash('ng', '数量は1〜9999の整数にしてください'); return; }
+  snpPush('consumable', id, qty);
+  renderSnpLines();
+}
+function removeSnpLine(key) {
+  const i = S.cur.lines.findIndex(l => l.key === key);
+  if (i < 0) return;
+  if (S.cur.lines[i].id) S.cur.removed.push(S.cur.lines[i].id);
+  S.cur.lines.splice(i, 1);
+  renderSnpLines();
+}
+function setSnpQty(key, v) {
+  const l = S.cur.lines.find(x => x.key === key);
+  if (l) l.quantity = Number(v);
+}
+async function saveSnp() {
+  const c = S.cur;
+  const name = document.getElementById('snpName').value.trim();
+  const note = document.getElementById('snpNote').value.trim();
+  if (!name) { showFlash('ng', '名前を入力してください'); return; }
+  if (c.lines.some(l => !Number.isInteger(l.quantity) || l.quantity < 1 || l.quantity > 9999)) { showFlash('ng', '数量は1〜9999の整数にしてください'); return; }
+  const fail = async () => { showFlash('ng', '保存に失敗しました。最新の内容を読み込み直します'); await openSnpModal(c.id); };
+  if (!c.id) {
+    const r = await apiRaw('/api/snippets', 'POST', { name, note, lines: c.lines.map(l => ({ item_type: l.item_type, item_id: l.item_id, quantity: l.quantity })) });
+    if (!r.ok) { showFlash('ng', '保存に失敗しました'); return; }
+  } else {
+    if (!(await apiRaw(`/api/snippets/${enc(c.id)}`, 'PUT', { name, note })).ok) return fail();
+    for (const lid of c.removed) {
+      const r = await apiRaw(`/api/snippets/${enc(c.id)}/lines/${enc(lid)}`, 'DELETE');
+      if (!r.ok && r.status !== 404) return fail();
+    }
+    for (const l of c.lines.filter(x => x.id && x.quantity !== x.orig)) {
+      if (!(await apiRaw(`/api/snippets/${enc(c.id)}/lines/${enc(l.id)}`, 'PUT', { quantity: l.quantity })).ok) return fail();
+    }
+    const added = c.lines.filter(x => !x.id).map(l => ({ item_type: l.item_type, item_id: l.item_id, quantity: l.quantity }));
+    if (added.length && !(await apiRaw(`/api/snippets/${enc(c.id)}/lines`, 'POST', { items: added })).ok) return fail();
+  }
+  closeSnpModal();
+  await loadSnippets();
+  showFlash('ok', '保存しました');
+}
+async function deleteSnp(id) {
+  if (!confirm(`スニペット「${S.list.find(s => s.id === id)?.name || id}」を削除しますか？\n（すでにイベントへ追加した機材は変わりません）`)) return;
+  if (!(await apiRaw(`/api/snippets/${enc(id)}`, 'DELETE')).ok) { showFlash('ng', '削除に失敗しました'); return; }
+  await loadSnippets();
+  showFlash('ok', '削除しました');
+}
+
+// ===== 消耗品 =====
+const C = { cur: null };
+async function refreshConsumables() {
+  const r = await apiFetch('/api/consumables');
+  if (r) G.consumables = r;
+  renderCsm();
+}
+function renderCsm() {
+  const q = document.getElementById('csmSearch').value.trim().toLowerCase();
+  const list = G.consumables.filter(c => !q || (c.name || '').toLowerCase().includes(q) || (c.spec || '').toLowerCase().includes(q) || (c.jan_codes || '').includes(q));
+  document.getElementById('csmCount').textContent = `（${list.length}件${list.length !== G.consumables.length ? ' / 全' + G.consumables.length + '件' : ''}）`;
+  document.getElementById('csmList').innerHTML = list.map(c => {
+    const jan = c.jan_codes ? c.jan_codes.split(',').length : 0;
+    return `<div class="crud-row">
+      <div class="crud-row-info">
+        <div class="crud-row-name">${esc(c.name)}</div>
+        <div class="crud-row-sub">${esc(c.id)}${c.spec ? ' · ' + esc(c.spec) : ''} · 単位: ${esc(c.unit || '個')} · ${c.stock_enabled ? '在庫管理あり' + (c.condition_enabled ? '（新品/使用済み）' : '') : '在庫管理なし'} · JAN ${jan}件</div>
+      </div>
+      <button class="crud-edit-btn" onclick="openCsmModal('${esc(c.id)}')">編集</button>
+      <button class="crud-del-btn" onclick="deleteCsm('${esc(c.id)}')">削除</button>
+    </div>`;
+  }).join('') || '<div class="empty">データなし</div>';
+}
+const STK_FIELDS = ['quantity', 'qty_new', 'qty_used', 'qty_disposed'];
+async function openCsmModal(id) {
+  const c = id ? csmById(id) : null;
+  C.cur = { id: c?.id || null, jan: c?.jan_codes ? c.jan_codes.split(',') : [], stocks: {}, edit: {}, stocksLoaded: false };
+  document.getElementById('csmTitle').textContent = c ? '消耗品を編集' : '消耗品を追加';
+  document.getElementById('csmName').value = c?.name || '';
+  document.getElementById('csmSpec').value = c?.spec || '';
+  document.getElementById('csmUnit').value = c ? (c.unit || '個') : '個';
+  document.getElementById('csmStock').checked = !!c?.stock_enabled;
+  document.getElementById('csmCond').checked = !!c?.condition_enabled;
+  renderCsmJan();
+  renderCsmStock();
+  document.getElementById('csmModal').classList.add('show');
+  if (c && c.stock_enabled) await loadCsmStocks();
+}
+function closeCsmModal() { closeModalEl('csmModal'); C.cur = null; }
+async function loadCsmStocks() {
+  const id = C.cur.id;
+  const st = await apiFetch(`/api/consumables/${enc(id)}/stocks`);
+  if (!C.cur || C.cur.id !== id) return;
+  C.cur.stocksLoaded = true;
+  (st || []).forEach(s => { C.cur.stocks[s.loc_id] = s; });
+  renderCsmStock();
+}
+function onCsmFlags() {
+  captureCsmStock();
+  renderCsmStock();
+  if (C.cur.id && document.getElementById('csmStock').checked && !C.cur.stocksLoaded) loadCsmStocks();
+}
+function renderCsmJan() {
+  const box = document.getElementById('csmJanBox');
+  if (!C.cur.id) {
+    box.innerHTML = '<div class="crud-field"><label>JANコード（任意）</label><input id="csmJanAdd" inputmode="numeric" placeholder="8〜14桁の数字。あとから追加もできます"></div>';
+    return;
+  }
+  box.innerHTML = `<div class="subhd">JANコード（バーコードで消耗品を引くために使います）</div>
+    <div>${C.cur.jan.map(j => `<span class="jan-chip">${esc(j)}<button title="解除" onclick="removeCsmJan('${esc(j)}')">✕</button></span>`).join('') || '<span class="hint">まだありません</span>'}</div>
+    <div class="toolbar"><input id="csmJanAdd" inputmode="numeric" placeholder="8〜14桁の数字" onkeydown="if(event.key==='Enter'){event.preventDefault();addCsmJan();}">
+      <button class="btn btn-ghost" onclick="addCsmJan()">追加</button></div>`;
+}
+const JAN_RE = /^\d{8,14}$/;
+function syncCsmJan() {
+  const c = csmById(C.cur.id);
+  if (c) c.jan_codes = C.cur.jan.join(',');
+  renderCsm();
+}
+async function addCsmJan() {
+  const el = document.getElementById('csmJanAdd'), code = el.value.trim();
+  if (!JAN_RE.test(code)) { showFlash('ng', 'JANコードは8〜14桁の数字です'); return; }
+  if (C.cur.jan.includes(code)) { showFlash('warn', 'すでに登録されています'); return; }
+  if (!(await apiRaw(`/api/consumables/${enc(C.cur.id)}/jan`, 'POST', { jan_code: code })).ok) { showFlash('ng', '追加に失敗しました'); return; }
+  C.cur.jan.push(code);
+  syncCsmJan();
+  renderCsmJan();
+  showFlash('ok', 'JANコードを追加しました');
+}
+async function removeCsmJan(code) {
+  if (!(await apiRaw(`/api/consumables/${enc(C.cur.id)}/jan/${enc(code)}`, 'DELETE')).ok) { showFlash('ng', '解除に失敗しました'); return; }
+  C.cur.jan = C.cur.jan.filter(j => j !== code);
+  syncCsmJan();
+  renderCsmJan();
+  showFlash('ok', '解除しました');
+}
+function captureCsmStock() {
+  G.locations.forEach((l, i) => {
+    STK_FIELDS.forEach(f => {
+      const el = document.getElementById(`stk_${i}_${f}`);
+      if (el) C.cur.edit[l.id] = { ...(C.cur.edit[l.id] || {}), [f]: el.value };
+    });
+  });
+}
+function renderCsmStock() {
+  const box = document.getElementById('csmStockBox');
+  if (!document.getElementById('csmStock').checked) { box.innerHTML = ''; return; }
+  if (!C.cur.id) { box.innerHTML = '<div class="hint">拠点ごとの在庫数は、保存したあとにもう一度開くと入力できます。</div>'; return; }
+  const cond = document.getElementById('csmCond').checked;
+  const fields = cond ? [['qty_new', '新品'], ['qty_used', '使用済み'], ['qty_disposed', '廃棄']] : [['quantity', '数量']];
+  box.innerHTML = '<div class="subhd">拠点ごとの在庫</div>' + (G.locations.map((l, i) => {
+    const cur = { ...(C.cur.stocks[l.id] || {}), ...(C.cur.edit[l.id] || {}) };
+    return `<div class="stk-row"><div class="stk-name">${esc(l.name)}</div>${fields.map(([f, label]) =>
+      `<label>${label}<input type="number" min="0" step="1" class="inline-in" id="stk_${i}_${f}" value="${esc(cur[f] ?? 0)}"></label>`).join('')}</div>`;
+  }).join('') || '<div class="hint">拠点がありません</div>');
+}
+// 入力された在庫を検証して、変更のあった拠点だけを返す
+function readCsmStock() {
+  const cond = document.getElementById('csmCond').checked;
+  const fields = cond ? ['qty_new', 'qty_used', 'qty_disposed'] : ['quantity'];
+  const changes = [];
+  for (let i = 0; i < G.locations.length; i++) {
+    const l = G.locations[i], body = { quantity: 0, qty_new: 0, qty_used: 0, qty_disposed: 0 };
+    for (const f of fields) {
+      const el = document.getElementById(`stk_${i}_${f}`);
+      const raw = el ? el.value.trim() : '';
+      const n = raw === '' ? 0 : Number(raw);
+      if (!Number.isInteger(n) || n < 0 || n > 999999) return { error: `「${l.name}」の在庫は0以上の整数で入力してください` };
+      body[f] = n;
+    }
+    const orig = C.cur.stocks[l.id] || {};
+    if (STK_FIELDS.some(f => body[f] !== (orig[f] || 0))) changes.push({ loc_id: l.id, body });
+  }
+  return { changes };
+}
+async function saveCsm() {
+  const v = id => document.getElementById(id).value.trim();
+  const name = v('csmName');
+  if (!name) { showFlash('ng', '名前を入力してください'); return; }
+  const body = { name, spec: v('csmSpec'), unit: v('csmUnit') || '個',
+    stock_enabled: document.getElementById('csmStock').checked, condition_enabled: document.getElementById('csmCond').checked };
+  let changes = [];
+  if (body.stock_enabled && C.cur.id) {
+    const st = readCsmStock();
+    if (st.error) { showFlash('ng', st.error); return; }
+    changes = st.changes;
+  }
+  const editing = !!C.cur.id;
+  let r;
+  if (editing) {
+    r = await apiRaw(`/api/consumables/${enc(C.cur.id)}`, 'PUT', body);
+  } else {
+    const jan = v('csmJanAdd');
+    if (jan && !JAN_RE.test(jan)) { showFlash('ng', 'JANコードは8〜14桁の数字です'); return; }
+    if (jan) body.jan_code = jan;
+    r = await apiRaw('/api/consumables', 'POST', body);
+  }
+  if (!r.ok) {
+    showFlash('ng', r.status === 409 ? 'この名前の消耗品はすでに登録されています' : r.status === 400 ? '名前を入力してください' : '保存に失敗しました');
+    return;
+  }
+  for (const ch of changes) {
+    if (!(await apiRaw(`/api/consumables/${enc(C.cur.id)}/stocks/${enc(ch.loc_id)}`, 'PUT', ch.body)).ok) {
+      showFlash('ng', '在庫の保存に失敗しました'); await refreshConsumables(); return;
+    }
+  }
+  closeCsmModal();
+  await refreshConsumables();
+  showFlash('ok', editing ? '更新しました' : '追加しました');
+}
+async function deleteCsm(id) {
+  if (!confirm(`「${csmById(id)?.name || id}」を削除しますか？\n（「アーカイブ」から復元できます）`)) return;
+  if (!(await apiRaw(`/api/consumables/${enc(id)}`, 'DELETE')).ok) { showFlash('ng', '削除に失敗しました'); return; }
+  await refreshConsumables();
+  showFlash('ok', '削除しました');
+}
+
+// ===== アーカイブ =====
+const ARC_KINDS = [
+  { k: 'equipment', t: '機材' }, { k: 'locations', t: '拠点' }, { k: 'events', t: 'イベント' },
+  { k: 'consumables', t: '消耗品' }, { k: 'operators', t: '作業者' },
+];
+const A = { kind: 'equipment', list: [] };
+function renderArcKinds() {
+  document.getElementById('arcKinds').innerHTML = ARC_KINDS.map(x => `<button class="seg-btn${x.k === A.kind ? ' active' : ''}" onclick="setArcKind('${x.k}')">${x.t}</button>`).join('');
+}
+async function setArcKind(k) { A.kind = k; await loadArchive(); }
+async function loadArchive() {
+  renderArcKinds();
+  const r = await apiFetch(`/api/archive/${A.kind}`);
+  if (!r) { showFlash('ng', '読み込めませんでした'); return; }
+  A.list = r;
+  renderArchive();
+}
+function renderArchive() {
+  document.getElementById('arcList').innerHTML = A.list.map(x => {
+    const sub = A.kind === 'locations' ? locTypeLabel(x.sub) : x.sub;
+    return `<div class="crud-row">
+      <div class="crud-row-info"><div class="crud-row-name">${esc(x.name)}</div>
+        <div class="crud-row-sub">${esc(x.id)}${sub ? ' · ' + esc(sub) : ''} · 削除: ${esc(fmtTs(x.archived_at))}</div></div>
+      <button class="crud-edit-btn" style="border-color:var(--ok);color:var(--ok);" onclick="restoreArc('${esc(x.id)}')">復元</button>
+    </div>`;
+  }).join('') || '<div class="empty">アーカイブされたものはありません</div>';
+}
+async function restoreArc(id) {
+  const r = await apiRaw(`/api/archive/${A.kind}/${enc(id)}/restore`, 'POST');
+  if (!r.ok) { showFlash('ng', '復元できませんでした'); return; }
+  A.list = A.list.filter(x => x.id !== id);
+  renderArchive();
+  await loadAll();
+  renderAll();
+  await refreshConsumables();
+  showFlash('ok', '復元しました');
+}
+
+// ===== ログ =====
+const L = { kind: 'move', page: 0, size: 50, total: 0, timer: null, seq: 0, actions: '' };
+const logPath = () => (L.kind === 'move' ? '/api/logs/search' : '/api/logs/simple/search');
+const locDisp = v => G.locations.find(l => l.id === v)?.name || v || '';
+function logParams(extra = {}) {
+  const p = new URLSearchParams();
+  const v = id => document.getElementById(id).value.trim();
+  if (v('logFrom')) p.set('from', v('logFrom'));
+  if (v('logTo')) p.set('to', v('logTo'));
+  if (v('logQ')) p.set('q', v('logQ'));
+  if (v('logAction')) p.set('action', v('logAction'));
+  if (v('logOp')) p.set('operator', v('logOp'));
+  if (document.getElementById('logArch').checked) p.set('archived', '1');
+  Object.entries(extra).forEach(([k, x]) => p.set(k, x));
+  return p;
+}
+function logChanged(debounce) {
+  L.page = 0;
+  clearTimeout(L.timer);
+  if (debounce) L.timer = setTimeout(loadLogs, 300); else loadLogs();
+}
+function setLogKind(k) {
+  L.kind = k; L.page = 0;
+  document.getElementById('logKindMove').classList.toggle('active', k === 'move');
+  document.getElementById('logKindSimple').classList.toggle('active', k === 'simple');
+  document.getElementById('logActionLabel').textContent = k === 'move' ? 'アクション' : '種別';
+  document.getElementById('logAction').innerHTML = '<option value="">すべて</option>';
+  L.actions = '';
+  loadLogs();
+}
+function clearLogFilters() {
+  ['logFrom', 'logTo', 'logQ', 'logOp'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('logAction').value = '';
+  document.getElementById('logArch').checked = false;
+  logChanged();
+}
+async function loadLogs() {
+  const seq = ++L.seq;
+  const r = await apiRaw(`${logPath()}?${logParams({ limit: L.size, offset: L.page * L.size })}`);
+  if (seq !== L.seq) return;
+  if (!r.ok) { document.getElementById('logSummary').textContent = r.status === 400 ? '日付の指定を確認してください' : '読み込めませんでした'; return; }
+  L.total = r.data.total;
+  const key = r.data.actions.join('\n');
+  if (key !== L.actions) {
+    const sel = document.getElementById('logAction'), cur = sel.value;
+    sel.innerHTML = '<option value="">すべて</option>' + r.data.actions.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+    sel.value = r.data.actions.includes(cur) ? cur : '';
+    L.actions = key;
+  }
+  renderLogs(r.data.rows);
+}
+function renderLogs(rows) {
+  const move = L.kind === 'move';
+  document.getElementById('logHead').innerHTML = '<tr>' + (move
+    ? ['日時', '機材', 'アクション', '場所', 'CP', '作業者', 'メモ']
+    : ['日時', '機材', '種別', '作業者', 'メモ']).map(h => `<th>${h}</th>`).join('') + '</tr>';
+  document.getElementById('logBody').innerHTML = rows.map(x => {
+    const eq = `<td class="wrap">${esc(x.eq_name || '')}<br><span class="crud-row-sub">${esc(x.eq_id || '')}</span></td>`;
+    const tag = x.archived ? ' <span class="tag">アーカイブ</span>' : '';
+    return `<tr><td>${esc(fmtTs(x.ts))}${tag}</td>${eq}<td>${esc(x.action || '')}</td>` +
+      (move ? `<td>${esc(locDisp(x.loc))}</td><td>${esc(x.cp_id || '')}</td>` : '') +
+      `<td>${esc(x.operator || '')}</td><td class="wrap">${esc(x.note || '')}</td></tr>`;
+  }).join('') || `<tr><td colspan="${move ? 7 : 5}" class="empty">該当するログはありません</td></tr>`;
+  const from = L.page * L.size, pages = Math.max(1, Math.ceil(L.total / L.size));
+  document.getElementById('logSummary').textContent = L.total ? `全${L.total}件（${from + 1}–${Math.min(from + L.size, L.total)}件を表示）` : '0件';
+  document.getElementById('logPager').innerHTML = L.total <= L.size ? '' :
+    `<button class="btn btn-ghost" ${L.page === 0 ? 'disabled' : ''} onclick="L.page--; loadLogs()">‹ 前へ</button>
+     <span>${L.page + 1} / ${pages}ページ</span>
+     <button class="btn btn-ghost" ${L.page >= pages - 1 ? 'disabled' : ''} onclick="L.page++; loadLogs()">次へ ›</button>`;
+}
+async function exportLogCsv() {
+  const r = await apiRaw(`${logPath()}?${logParams({ limit: 5000, offset: 0 })}`);
+  if (!r.ok) { showFlash('ng', '書き出せませんでした'); return; }
+  const move = L.kind === 'move', rows = r.data.rows;
+  const head = move ? ['日時', '機材ID', '機材名', 'アクション', '場所', 'チェックポイントID', '作業者', 'メモ'] : ['日時', '機材ID', '機材名', '種別', '作業者', 'メモ'];
+  const body = rows.map(x => move
+    ? [toJst(x.ts), x.eq_id, x.eq_name, x.action, locDisp(x.loc), x.cp_id, x.operator, x.note]
+    : [toJst(x.ts), x.eq_id, x.eq_name, x.action, x.operator, x.note]);
+  downloadCsv(`${move ? 'movement_log' : 'simple_log'}_${G.org?.org_id || 'org'}_${stamp()}.csv`, toCsv([head, ...body]));
+  const cut = r.data.total > rows.length;
+  showFlash(cut ? 'warn' : 'ok', cut ? `先頭${rows.length}件のみ書き出しました（全${r.data.total}件）` : `${rows.length}件を書き出しました`);
 }
 
 // ===== CSV: 共通 =====
