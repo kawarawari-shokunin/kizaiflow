@@ -24,6 +24,100 @@ eventsRouter.get('/', async (c) => {
   return c.json(rows.results);
 });
 
+// 運用サマリー（/:id より前に定義すること）
+eventsRouter.get('/ops/summary', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+
+  const [evRes, itemRes, cpRes, chkRes, recentRes, eqRes] = await db.batch([
+    db.prepare('SELECT id, name, status FROM events WHERE org_id = ? AND archived_at IS NULL ORDER BY created_at DESC').bind(orgId),
+    db.prepare('SELECT id, event_id, item_type, item_id, skip_cps FROM event_items WHERE org_id = ?').bind(orgId),
+    db.prepare(`
+      SELECT cp.id, cp.event_id, cp.name, cp.direction, s.date
+      FROM event_checkpoints cp
+      JOIN event_schedules s ON cp.schedule_id = s.id AND s.org_id = cp.org_id
+      WHERE cp.org_id = ?
+      ORDER BY s.order_num, cp.order_num
+    `).bind(orgId),
+    db.prepare('SELECT event_id, event_item_id, checkpoint_id FROM check_status WHERE org_id = ? AND checked = 1').bind(orgId),
+    db.prepare(`
+      SELECT checked_at AS ts, event_id, event_item_id, checkpoint_id, operator, checked
+      FROM check_status WHERE org_id = ? AND checked_at IS NOT NULL
+      ORDER BY checked_at DESC LIMIT 20
+    `).bind(orgId),
+    db.prepare('SELECT id, name, status, inop, current_loc FROM equipment WHERE org_id = ? AND archived_at IS NULL').bind(orgId),
+  ]);
+
+  const events = evRes.results as any[];
+  const items = itemRes.results as any[];
+  const cps = cpRes.results as any[];
+  const eqMap = new Map((eqRes.results as any[]).map(e => [e.id, e]));
+  const itemMap = new Map(items.map(i => [i.id, i]));
+  const cpMap = new Map(cps.map(cp => [cp.id, cp]));
+  const evMap = new Map(events.map(e => [e.id, e]));
+  const checked = new Set((chkRes.results as any[]).map(r => `${r.event_item_id}|${r.checkpoint_id}`));
+
+  const skipOf = (i: any): Set<string> => {
+    try { return new Set(i.skip_cps ? JSON.parse(i.skip_cps) : []); } catch { return new Set(); }
+  };
+
+  const summary = events.map(ev => {
+    const evItems = items.filter(i => i.event_id === ev.id && i.item_type === 'equipment');
+    const evCps = cps.filter(cp => cp.event_id === ev.id);
+    const skips = new Map(evItems.map(i => [i.id, skipOf(i)]));
+
+    let total = 0, done = 0;
+    const perCheckpoint = evCps.map(cp => {
+      let t = 0, d = 0;
+      for (const i of evItems) {
+        if (skips.get(i.id)!.has(cp.id)) continue;
+        t++;
+        if (checked.has(`${i.id}|${cp.id}`)) d++;
+      }
+      total += t; done += d;
+      return { cp_id: cp.id, name: cp.name, direction: cp.direction, date: cp.date, total: t, checked: d };
+    });
+
+    const unchecked: { item_id: string; name: string; missing: number }[] = [];
+    let uncheckedCount = 0;
+    for (const i of evItems) {
+      const missing = evCps.filter(cp => !skips.get(i.id)!.has(cp.id) && !checked.has(`${i.id}|${cp.id}`)).length;
+      if (!missing) continue;
+      uncheckedCount++;
+      if (unchecked.length < 50) unchecked.push({ item_id: i.item_id, name: eqMap.get(i.item_id)?.name || i.item_id, missing });
+    }
+
+    return { event: ev, total, checked: done, perCheckpoint, unchecked, uncheckedCount };
+  });
+
+  const recent = (recentRes.results as any[]).map(r => {
+    const item = itemMap.get(r.event_item_id);
+    return {
+      ts: r.ts,
+      event_id: r.event_id,
+      event_name: evMap.get(r.event_id)?.name || r.event_id,
+      item_name: (item && eqMap.get(item.item_id)?.name) || item?.item_id || r.event_item_id,
+      cp_name: cpMap.get(r.checkpoint_id)?.name || r.checkpoint_id,
+      operator: r.operator || '',
+      checked: !!r.checked,
+    };
+  });
+
+  const byLoc = new Map<string, number>();
+  let moving = 0, inop = 0;
+  for (const e of eqMap.values()) {
+    if (e.status === '移動中') moving++;
+    if (e.inop) inop++;
+    if (e.current_loc) byLoc.set(e.current_loc, (byLoc.get(e.current_loc) || 0) + 1);
+  }
+
+  return c.json({
+    events: summary,
+    recent,
+    stock: { moving, inop, byLoc: [...byLoc].map(([loc_id, count]) => ({ loc_id, count })) },
+  });
+});
+
 // 詳細（日程・チェックポイント含む）
 eventsRouter.get('/:id', async (c) => {
   const orgId = c.get('orgId') as string;

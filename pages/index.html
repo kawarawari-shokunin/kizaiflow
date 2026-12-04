@@ -232,6 +232,20 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 .ev-dir.arr { background:rgba(34,197,94,0.15); color:#22c55e; }
 .ev-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
 .ev-btns { display:flex; gap:6px; flex-wrap:wrap; }
+#eventList .crud-row { flex-wrap:wrap; }
+#eventList .crud-row-info { flex:1 1 160px; }
+.ops-badges { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+.ops-badge { padding:6px 12px; border-radius:16px; font-size:13px; font-weight:bold; border:1px solid var(--border); background:var(--bg2); color:var(--text); cursor:pointer; }
+.ops-badge.warn { background:var(--warn-bg); color:var(--warn); border-color:var(--warn); }
+.ops-badge.ng { background:var(--ng-bg); color:var(--ng); border-color:var(--ng); }
+.ops-badge.active { outline:2px solid var(--blue); }
+.ops-row { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--border); font-size:13px; }
+.ops-row small { color:var(--muted); }
+.ops-cp { display:flex; align-items:center; gap:8px; margin:5px 0; font-size:12px; }
+.ops-cp-name { width:42%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ops-cp .prog-wrap { flex:1; height:6px; margin:0; }
+.ops-cp-n { width:46px; text-align:right; color:var(--muted); }
+.ops-links { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
 </style>
 </head>
 <body>
@@ -328,14 +342,24 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
     <!-- ===== 運用タブ ===== -->
     <div id="tab-ops" class="tab-pane">
       <div class="tab-scroll">
+        <div class="ev-head">
+          <div id="opsUpdated" style="font-size:12px; color:var(--muted);">未取得</div>
+          <button class="crud-add-btn" onclick="loadOps()">↻ 更新</button>
+        </div>
         <div class="card">
           <div class="card-title">イベント進捗</div>
           <div id="opsProgressList">
-            <div style="color:var(--muted);">データなし</div>
+            <div style="color:var(--muted);">読み込み中...</div>
           </div>
         </div>
         <div class="card">
-          <div class="card-title">拠点別在庫</div>
+          <div class="card-title">最近の動き</div>
+          <div id="opsRecent"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">在庫状況</div>
+          <div id="opsBadges" class="ops-badges"></div>
+          <div id="opsBadgeList"></div>
           <div id="opsLocSummary"></div>
         </div>
       </div>
@@ -345,6 +369,16 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
     <div id="tab-event" class="tab-pane">
       <div class="tab-scroll">
         <div id="eventListView">
+          <div class="card">
+            <div class="ev-head" style="margin-bottom:0; cursor:pointer;" onclick="toggleVehicleMap()">
+              <div class="card-title" style="margin-bottom:0;">🗺 車両マップ</div>
+              <span id="vmapToggle" style="font-size:12px; color:var(--blue);">開く ▼</span>
+            </div>
+            <div id="vmapBody" style="display:none; margin-top:12px;">
+              <div id="vmapMap" style="height:340px; border-radius:8px; overflow:hidden; background:var(--bg2);"></div>
+              <div id="vmapInfo" style="font-size:12px; color:var(--muted); margin-top:8px;"></div>
+            </div>
+          </div>
           <div class="card">
             <div class="ev-head">
               <div class="card-title" style="margin-bottom:0;">イベント一覧</div>
@@ -627,6 +661,14 @@ function showTab(name) {
       }
     });
   });
+  if (name === 'ops') {
+    loadOps();
+    if (!_opsTimer) _opsTimer = setInterval(() => { if (!document.hidden) loadOps(); }, 60000);
+  } else if (_opsTimer) {
+    clearInterval(_opsTimer);
+    _opsTimer = null;
+  }
+  if (name === 'event' && _vmap) setTimeout(() => _vmap.invalidateSize(), 0);
 }
 
 // ===== チェックリスト =====
@@ -814,26 +856,181 @@ function renderLocations() {
 }
 
 // ===== 運用 =====
-function renderOps() {
-  const activeEvents = G.events.filter(e => !e.archived_at);
-  const html = activeEvents.map(ev =>
-    `<div class="ev-card">
-      <div class="ev-name">${esc(ev.name)}</div>
-      <div class="prog-text" style="color:var(--muted);">データ読込中...</div>
-    </div>`
-  ).join('') || '<div style="color:var(--muted);">進行中のイベントなし</div>';
-  const el = document.getElementById('opsProgressList');
-  if (el) el.innerHTML = html;
+let _opsTimer = null, _opsData = null, _opsBadge = '';
+const _opsOpen = new Set();
 
-  const locHtml = G.locations.map(l => {
-    const cnt = G.equipment.filter(e => e.current_loc === l.id).length;
-    return `<div style="display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--border);">
-      <span>${esc(l.name)}</span>
-      <span style="color:var(--muted);">${cnt}件</span>
-    </div>`;
-  }).join('');
+function ago(iso) {
+  const t = new Date(iso).getTime();
+  if (!t) return '';
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 1) return 'たった今';
+  if (m < 60) return m + '分前';
+  const h = Math.floor(m / 60);
+  return h < 24 ? h + '時間前' : Math.floor(h / 24) + '日前';
+}
+
+async function loadOps() {
+  const data = await apiFetch('/api/events/ops/summary');
+  const upd = document.getElementById('opsUpdated');
+  if (!data) { upd.textContent = '取得に失敗しました'; renderOps(); return; }
+  _opsData = data;
+  upd.textContent = '更新: ' + new Date().toLocaleTimeString('ja-JP');
+  renderOps();
+}
+
+function opsToggle(id, open) { open ? _opsOpen.add(id) : _opsOpen.delete(id); }
+function opsBadge(kind) { _opsBadge = _opsBadge === kind ? '' : kind; renderOps(); }
+function openChecklistFor(eventId) {
+  document.getElementById('checkEventSel').value = eventId;
+  onCheckEventChange();
+  showTab('checklist');
+}
+
+function renderOps() {
+  const progEl = document.getElementById('opsProgressList');
+  const recEl = document.getElementById('opsRecent');
+  const badgeEl = document.getElementById('opsBadges');
+  const listEl = document.getElementById('opsBadgeList');
   const locEl = document.getElementById('opsLocSummary');
-  if (locEl) locEl.innerHTML = locHtml || '<div style="color:var(--muted);">データなし</div>';
+  const muted = t => `<div style="color:var(--muted);">${t}</div>`;
+  if (!_opsData) {
+    progEl.innerHTML = muted(document.getElementById('opsUpdated').textContent === '取得に失敗しました' ? '取得に失敗しました。「更新」を押してください' : '読み込み中...');
+    recEl.innerHTML = ''; badgeEl.innerHTML = ''; listEl.innerHTML = ''; locEl.innerHTML = '';
+    return;
+  }
+
+  progEl.innerHTML = _opsData.events.map(({ event: ev, total, checked, perCheckpoint, unchecked, uncheckedCount }) => {
+    const pct = total ? Math.round(checked / total * 100) : 0;
+    const cps = perCheckpoint.map(cp => {
+      const p = cp.total ? Math.round(cp.checked / cp.total * 100) : 0;
+      const col = cp.direction === '発' ? '#f87171' : '#4ade80';
+      return `<div class="ops-cp">
+        <span class="ops-cp-name"><span style="color:${col};">${esc(cp.direction || '')}</span> ${esc(cp.name)}</span>
+        <div class="prog-wrap"><div class="prog-fill" style="width:${p}%; background:${col};"></div></div>
+        <span class="ops-cp-n">${cp.checked}/${cp.total}</span>
+      </div>`;
+    }).join('');
+    const rest = uncheckedCount ? `<details ${_opsOpen.has(ev.id) ? 'open' : ''} ontoggle="opsToggle('${esc(ev.id)}', this.open)" style="margin-top:8px;">
+        <summary style="cursor:pointer; font-size:13px; color:var(--warn);">未チェック ${uncheckedCount}件を見る</summary>
+        ${unchecked.map(u => `<div class="ops-row"><span>${esc(u.name)}</span><small>${esc(u.item_id)} · 残${u.missing}CP</small></div>`).join('')}
+        ${uncheckedCount > unchecked.length ? `<div style="font-size:12px; color:var(--muted); padding:6px 0;">ほか${uncheckedCount - unchecked.length}件</div>` : ''}
+      </details>` : '';
+    return `<div class="ev-card">
+      <div style="display:flex; justify-content:space-between; gap:8px;">
+        <div class="ev-name">${esc(ev.name)}</div>
+        <div style="font-size:13px; font-weight:bold;">${total ? pct + '%' : '—'}</div>
+      </div>
+      ${total ? `<div class="prog-wrap"><div class="prog-fill" style="width:${pct}%; background:${pct === 100 ? 'var(--ok)' : 'var(--blue)'};"></div></div>
+        <div class="prog-text">${checked} / ${total} チェック済み</div>` : '<div class="prog-text">持ち出しリストまたはチェックポイントが未設定です</div>'}
+      ${cps}${rest}
+      <div class="ops-links"><button class="crud-add-btn" onclick="openChecklistFor('${esc(ev.id)}')">チェックリストを開く</button></div>
+    </div>`;
+  }).join('') || muted('進行中のイベントなし');
+
+  recEl.innerHTML = _opsData.recent.map(r =>
+    `<div class="ops-row">
+      <div><b>${esc(r.item_name)}</b><br><small>${esc(r.cp_name)} · ${esc(r.event_name)}${r.operator ? ' · ' + esc(r.operator) : ''}</small></div>
+      <div style="text-align:right; white-space:nowrap; color:${r.checked ? 'var(--ok)' : 'var(--warn)'};">${r.checked ? '✓ チェック' : '取消'}<br><small>${ago(r.ts)}</small></div>
+    </div>`
+  ).join('') || muted('チェック履歴なし');
+
+  const st = _opsData.stock;
+  const badge = (kind, cls, label, n) =>
+    `<button class="ops-badge ${n ? cls : ''}${_opsBadge === kind ? ' active' : ''}" onclick="opsBadge('${kind}')">${label} ${n}</button>`;
+  badgeEl.innerHTML = badge('moving', 'warn', '移動中', st.moving) + badge('inop', 'ng', '故障中', st.inop);
+  const locName = Object.fromEntries(G.locations.map(l => [l.id, l.name]));
+  const picked = _opsBadge === 'moving' ? G.equipment.filter(e => e.status === '移動中')
+               : _opsBadge === 'inop' ? G.equipment.filter(e => e.inop) : [];
+  listEl.innerHTML = _opsBadge ? (picked.slice(0, 100).map(e =>
+    `<div class="ops-row"><span>${esc(e.name)}</span><small>${esc(e.id)} · ${esc(locName[e.current_loc] || e.current_loc || '不明')}</small></div>`
+  ).join('') || muted('該当なし')) + '<div style="height:10px;"></div>' : '';
+
+  const cnt = Object.fromEntries(st.byLoc.map(x => [x.loc_id, x.count]));
+  locEl.innerHTML = G.locations.map(l =>
+    `<div class="ops-row"><span>${esc(l.name)}</span><span style="color:var(--muted);">${cnt[l.id] || 0}件</span></div>`
+  ).join('') || muted('データなし');
+}
+
+// ===== 車両マップ（イベントタブ） =====
+let _vmap = null, _vmapTimer = null, _vmapFitted = false, _leafletP = null;
+const _vmapMarkers = {};
+
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (_leafletP) return _leafletP;
+  _leafletP = new Promise((resolve, reject) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+    document.head.appendChild(css);
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+    s.onload = resolve;
+    s.onerror = () => { _leafletP = null; reject(new Error('leaflet')); };
+    document.head.appendChild(s);
+  });
+  return _leafletP;
+}
+
+function vmapVisible() {
+  const el = document.getElementById('vmapMap');
+  return !!el && el.offsetParent !== null;
+}
+
+async function toggleVehicleMap() {
+  const body = document.getElementById('vmapBody');
+  const info = document.getElementById('vmapInfo');
+  const open = body.style.display === 'none';
+  body.style.display = open ? 'block' : 'none';
+  document.getElementById('vmapToggle').textContent = open ? '閉じる ▲' : '開く ▼';
+  if (!open) { clearInterval(_vmapTimer); _vmapTimer = null; return; }
+
+  info.textContent = '地図を読み込み中...';
+  try { await loadLeaflet(); } catch { info.textContent = '地図ライブラリを読み込めませんでした'; return; }
+  if (!_vmap) {
+    _vmap = L.map('vmapMap').setView([38.26, 140.87], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© OpenStreetMap contributors',
+    }).addTo(_vmap);
+  }
+  _vmap.invalidateSize();
+  await refreshVehicleMap(true);
+  if (!_vmapTimer) _vmapTimer = setInterval(() => { if (!document.hidden && vmapVisible()) refreshVehicleMap(false); }, 15000);
+}
+
+async function refreshVehicleMap(fit) {
+  const info = document.getElementById('vmapInfo');
+  const list = await apiFetch('/api/vehicles/gps');
+  if (!list) { info.textContent = '位置情報を取得できませんでした'; return; }
+
+  const locName = Object.fromEntries(G.locations.map(l => [l.id, l.name]));
+  const seen = new Set();
+  list.forEach(v => {
+    seen.add(v.loc_id);
+    const stale = Date.now() - new Date(v.updated_at).getTime() > 30 * 60000;
+    const color = stale ? '#6b7280' : v.mode === '回送' ? '#f59e0b' : '#3b82f6';
+    const popup = `<b>${esc(locName[v.loc_id] || v.name || v.loc_id)}</b><br>${esc(v.mode || '')}${v.operator ? ' · ' + esc(v.operator) : ''}<br>${ago(v.updated_at)}`;
+    let m = _vmapMarkers[v.loc_id];
+    if (!m) {
+      m = _vmapMarkers[v.loc_id] = L.circleMarker([v.lat, v.lng], { radius: 10, weight: 2, color: '#fff', fillOpacity: 0.9 }).addTo(_vmap).bindPopup(popup);
+    }
+    m.setLatLng([v.lat, v.lng]).setStyle({ fillColor: color }).setPopupContent(popup);
+  });
+  Object.keys(_vmapMarkers).forEach(id => {
+    if (!seen.has(id)) { _vmap.removeLayer(_vmapMarkers[id]); delete _vmapMarkers[id]; }
+  });
+
+  if (!list.length) {
+    _vmap.setView([38.26, 140.87], 12);
+    _vmapFitted = false;
+    info.textContent = '車両の位置情報なし';
+    return;
+  }
+  if (fit || !_vmapFitted) {
+    _vmap.fitBounds(L.latLngBounds(list.map(v => [v.lat, v.lng])), { padding: [40, 40], maxZoom: 15 });
+    _vmapFitted = true;
+  }
+  info.textContent = `${list.length}台 · 青=積載 / 橙=回送 / 灰=30分以上更新なし · 更新 ${new Date().toLocaleTimeString('ja-JP')}`;
 }
 
 // ===== イベント一覧 =====
@@ -846,6 +1043,7 @@ function renderEventList() {
       </div>
       <div class="ev-btns">
         <button class="crud-add-btn" onclick="document.getElementById('checkEventSel').value='${esc(ev.id)}'; onCheckEventChange(); showTab('checklist');">チェック</button>
+        <a class="crud-edit-btn" style="text-decoration:none;" href="/signage?event=${encodeURIComponent(ev.id)}" target="_blank" rel="noopener">📺 サイネージ</a>
         <button class="crud-edit-btn" onclick="openEventDetail('${esc(ev.id)}')">詳細</button>
         <button class="crud-edit-btn" onclick="openEventForm(G.events.find(e=>e.id==='${esc(ev.id)}'))">編集</button>
         <button class="crud-del-btn" onclick="deleteEvent('${esc(ev.id)}')">削除</button>
