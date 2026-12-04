@@ -322,3 +322,31 @@ CREATE TABLE IF NOT EXISTS cp_notified (  -- CP完了を通知済みのCP（未�
   org_id TEXT NOT NULL, event_id TEXT NOT NULL, cp_id TEXT NOT NULL, notified_at TEXT NOT NULL,
   PRIMARY KEY (org_id, event_id, cp_id)
 );
+
+-- ===== 消耗品の性質・発注点・履歴・イベント持ち出し =====
+CREATE TABLE IF NOT EXISTS consumable_settings (
+  org_id TEXT NOT NULL, consumable_id TEXT NOT NULL,
+  usage_type TEXT NOT NULL DEFAULT 'single',  -- single(使い切り) / multi(数回使う) / durable(長く使う)
+  min_stock INTEGER,                          -- 発注点。NULLは未設定。全拠点の合計在庫がこれ未満で警告
+  PRIMARY KEY (org_id, consumable_id)
+);
+CREATE TABLE IF NOT EXISTS consumable_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  org_id TEXT NOT NULL, ts TEXT NOT NULL,
+  consumable_id TEXT NOT NULL, name TEXT,
+  action TEXT NOT NULL,   -- 入庫/使用/廃棄/棚卸/移動出/移動入/持ち出し/持ち出し取消/精算戻し/精算使用/精算廃棄/精算紛失
+  loc_id TEXT, qty INTEGER NOT NULL DEFAULT 0, state TEXT,  -- state: new / used / NULL
+  event_id TEXT, operator TEXT, note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_consumable_log_org ON consumable_log(org_id, ts);
+CREATE INDEX IF NOT EXISTS idx_consumable_log_item ON consumable_log(org_id, consumable_id, ts);
+CREATE TABLE IF NOT EXISTS event_consumable_out (   -- イベントごと・持ち出し元拠点ごとの持ち出し実績と精算
+  org_id TEXT NOT NULL, event_id TEXT NOT NULL, consumable_id TEXT NOT NULL, from_loc TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'new',                -- 持ち出した在庫の状態(new/used。multi以外は 'new' 固定)
+  qty_out INTEGER NOT NULL DEFAULT 0,
+  qty_used INTEGER NOT NULL DEFAULT 0,              -- 精算: 使った(消費。single)
+  qty_returned_new INTEGER NOT NULL DEFAULT 0,      -- 精算: 未使用で戻した
+  qty_returned_used INTEGER NOT NULL DEFAULT 0,     -- 精算: 使用済みで戻した(multi)
+  qty_disposed INTEGER NOT NULL DEFAULT 0, qty_lost INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (org_id, event_id, consumable_id, from_loc, state)
+);

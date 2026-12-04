@@ -6,6 +6,8 @@ import { locationsRouter } from './routes/locations';
 import { eventsRouter } from './routes/events';
 import { eventItemsRouter } from './routes/event-items';
 import { consumablesRouter } from './routes/consumables';
+import { eventConsumablesRouter } from './routes/event-consumables';
+import { USAGE_SELECT } from './lib/consumable-stock';
 import { snippetsRouter } from './routes/snippets';
 import { logsRouter } from './routes/logs';
 import { archiveRouter } from './routes/archive';
@@ -45,6 +47,7 @@ app.route('/api/locations',   locationsRouter);
 app.route('/api/events',      eventsRouter);
 app.route('/api/events',      eventItemsRouter);  // /:eventId/items など
 app.route('/api/consumables', consumablesRouter);
+app.route('/api/events',      eventConsumablesRouter);
 app.route('/api/snippets',    snippetsRouter);
 app.route('/api/logs',        logsRouter);
 app.route('/api/vehicles',    vehiclesRouter);
@@ -63,7 +66,7 @@ app.get('/api/init', async (c) => {
   const [equipment, locations, consumables, events, operators, snippets, cpTemplates] = await Promise.all([
     db.prepare('SELECT * FROM equipment      WHERE org_id = ? AND archived_at IS NULL ORDER BY id').bind(orgId).all(),
     db.prepare('SELECT * FROM locations      WHERE org_id = ? AND archived_at IS NULL ORDER BY name').bind(orgId).all(),
-    db.prepare('SELECT * FROM consumables    WHERE org_id = ? AND archived_at IS NULL ORDER BY name').bind(orgId).all(),
+    db.prepare(`${USAGE_SELECT} WHERE c.org_id = ? AND c.archived_at IS NULL ORDER BY c.name`).bind(orgId).all(),
     db.prepare('SELECT * FROM events         WHERE org_id = ? AND archived_at IS NULL ORDER BY created_at DESC').bind(orgId).all(),
     db.prepare('SELECT * FROM operators      WHERE org_id = ? AND archived_at IS NULL ORDER BY name').bind(orgId).all(),
     db.prepare('SELECT * FROM item_snippets  WHERE org_id = ? AND archived_at IS NULL ORDER BY name').bind(orgId).all(),
@@ -115,7 +118,7 @@ app.get('/api/scan/:barcode', async (c) => {
   ).bind(orgId, barcode).first<{ consumable_id: string }>();
   if (jan) {
     const csm = await db.prepare(
-      'SELECT * FROM consumables WHERE org_id = ? AND id = ? AND archived_at IS NULL'
+      `${USAGE_SELECT} WHERE c.org_id = ? AND c.id = ? AND c.archived_at IS NULL`
     ).bind(orgId, jan.consumable_id).first();
     if (csm) return c.json({ type: 'consumable', data: csm });
   }
