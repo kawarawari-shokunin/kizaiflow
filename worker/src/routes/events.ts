@@ -265,6 +265,20 @@ eventsRouter.post('/:id/schedules', async (c) => {
   return c.json({ id: schedId });
 });
 
+// 日程名（ラベル）の修正。空なら日付に戻す
+eventsRouter.put('/:id/schedules/:scheduleId', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const { id: eventId, scheduleId } = c.req.param();
+  const { label } = await c.req.json<{ label?: string }>();
+  const row = await c.env.DB.prepare(
+    'SELECT date FROM event_schedules WHERE id = ? AND org_id = ? AND event_id = ?'
+  ).bind(scheduleId, orgId, eventId).first<{ date: string }>();
+  if (!row) return c.json({ error: 'schedule not found' }, 404);
+  await c.env.DB.prepare('UPDATE event_schedules SET label = ? WHERE id = ? AND org_id = ?')
+    .bind(String(label ?? '').trim() || row.date, scheduleId, orgId).run();
+  return c.json({ ok: true });
+});
+
 // 日程削除（配下のチェックポイントとチェック状態も削除）
 eventsRouter.delete('/:id/schedules/:scheduleId', async (c) => {
   const orgId = c.get('orgId') as string;

@@ -1732,7 +1732,8 @@ function renderEventDetail() {
     const cps = d.checkpoints.filter(c => c.schedule_id === s.id);
     return `<div style="margin-bottom:14px;">
       <div class="crud-row" style="border-bottom:none; padding-bottom:4px;">
-        <div class="crud-row-info"><div class="crud-row-name">${esc(s.date)}${s.label && s.label !== s.date ? ' · ' + esc(s.label) : ''}</div></div>
+        <div class="crud-row-info"><div class="crud-row-name">${esc(s.label && s.label !== s.date ? s.label : s.date)}</div>${s.label && s.label !== s.date ? `<div class="crud-row-sub">${esc(s.date)}</div>` : ''}</div>
+        <button class="crud-edit-btn" onclick="openScheduleEditForm('${esc(s.id)}')">名前を編集</button>
         <button class="crud-del-btn" onclick="deleteSchedule('${esc(s.id)}')">日程削除</button>
       </div>
       ${cps.map(c => `<div class="crud-row" style="padding-left:12px;">
@@ -1777,10 +1778,54 @@ function renderEventDetail() {
 }
 
 // CP名の自動命名: `M/D 時間帯 拠点名 出発|到着`（worker/src/routes/event-items.ts の cpAutoName と同じルール）
-function cpAutoName({ date, tod, locName, direction }) {
+function dateMD(date) {
   const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(date || '');
+  return m ? `${+m[2]}/${+m[3]}` : '';
+}
+function cpAutoName({ date, tod, locName, direction }) {
   const dir = direction === '発' ? '出発' : direction === '着' ? '到着' : '';
-  return [m ? `${+m[2]}/${+m[3]}` : '', tod, locName, dir].filter(Boolean).join(' ');
+  return [dateMD(date), tod, locName, dir].filter(Boolean).join(' ');
+}
+// 日程名の自動命名: `M/D（メモ）`、メモなしなら `M/D`。N日目は準備日を数えず、前にある日付の種類数+1
+function dateKey(date) {
+  const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(date || '');
+  return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
+}
+function schedMemoOf(label) { const m = /（([^）]*)）\s*$/.exec(label || ''); return m ? m[1] : ''; }
+function autoDayMemo(date) {
+  const d = dateKey(date);
+  if (!d) return '';
+  const days = new Set();
+  G.evD.schedules.forEach(s => { const k = dateKey(s.date); if (k && k < d && schedMemoOf(s.label) !== '準備日') days.add(k); });
+  return `${days.size + 1}日目`;
+}
+function schedAutoLabel(date, memo) { const md = dateMD(date) || date || ''; return memo ? `${md}（${memo}）` : md; }
+function schedMemoOptions(sel) {
+  const n = /^(\d+)日目$/.exec(sel || '');
+  const max = Math.max(10, n ? +n[1] : 0);
+  return [{ v: '', t: 'なし' }, { v: '準備日', t: '準備日' },
+    ...Array.from({ length: max }, (_, i) => ({ v: `${i + 1}日目`, t: `${i + 1}日目` })),
+    { v: '撤収日', t: '撤収日' }, { v: '予備日', t: '予備日' }, { v: '__other__', t: 'その他（自由入力）' }];
+}
+// 日付メモ・日程名のフォーム部品。値が変わったら rebuild(vals) でフォームを組み直す
+function schedNameFields(v, st, rebuild, { onDate, fixedDate } = {}) {
+  const dateOf = vals => (fixedDate !== undefined ? fixedDate : vals.date);
+  const effMemo = (sel, other) => (sel === '__other__' ? other : sel);
+  const date = dateOf(v) || '';
+  const memo = v.memo !== undefined ? v.memo : autoDayMemo(date);
+  const other = v.memo_other || '';
+  const label = v.label !== undefined ? v.label : schedAutoLabel(date, effMemo(memo, other));
+  const relabel = vals => { if (!st.labelDirty) vals.label = schedAutoLabel(dateOf(vals), effMemo(vals.memo, vals.memo_other)); };
+  return [
+    ...(fixedDate !== undefined ? [] : [{ key: 'date', label: '日付', type: 'date', required: true, value: date,
+      onChange: vals => { if (!st.memoTouched) vals.memo = autoDayMemo(vals.date); if (onDate) onDate(vals); relabel(vals); rebuild(vals); } }]),
+    { key: 'memo', label: '日付メモ', type: 'select', value: memo, options: schedMemoOptions(memo),
+      onChange: vals => { st.memoTouched = true; relabel(vals); rebuild(vals); } },
+    ...(memo === '__other__' ? [{ key: 'memo_other', label: 'メモ（自由入力）', value: other,
+      onInput: vals => { if (!st.labelDirty) setFormValue('label', schedAutoLabel(dateOf(vals), vals.memo_other)); } }] : []),
+    { key: 'label', label: '日程名', value: label, onInput: () => { st.labelDirty = true; } },
+    { type: 'link', label: '↺ 自動名に戻す', onClick: vals => { st.labelDirty = false; const r = { ...vals }; relabel(r); setFormValue('label', r.label); } },
+  ];
 }
 // 日付に時刻があれば時間帯を推定（5-10朝 / 10-15昼 / 15-18夕 / その他夜）、無ければ指定なし
 function inferTod(date) {
@@ -1796,12 +1841,24 @@ function tplSteps(t) {
 
 // 日程・CP
 function openScheduleForm() {
-  openForm('日程を追加', [
-    { key: 'date', label: '日付', type: 'date', required: true, value: '' },
-    { key: 'label', label: 'ラベル', value: '' },
-  ], async v => {
-    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/schedules`, 'POST', v)) { showFlash('ng', '追加に失敗しました'); return false; }
+  const st = { memoTouched: false, labelDirty: false };
+  const build = (v = {}) => schedNameFields(v, st, vals => { _fm.fields = build(vals); renderFormFields(); });
+  openForm('日程を追加', build(), async v => {
+    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/schedules`, 'POST', { date: v.date, label: v.label })) { showFlash('ng', '追加に失敗しました'); return false; }
     await evChanged(); showFlash('ok', '日程を追加しました');
+  });
+}
+function openScheduleEditForm(sid) {
+  const s = G.evD.schedules.find(x => x.id === sid);
+  if (!s) return;
+  const cur = schedMemoOf(s.label);
+  const known = cur === '準備日' || cur === '撤収日' || cur === '予備日' || /^\d+日目$/.test(cur);
+  const st = { memoTouched: true, labelDirty: false };
+  const init = { memo: known ? cur : cur ? '__other__' : '', memo_other: known ? '' : cur, label: s.label };
+  const build = (v = init) => schedNameFields(v, st, vals => { _fm.fields = build(vals); renderFormFields(); }, { fixedDate: s.date });
+  openForm(`日程名を編集（${s.date}）`, build(), async v => {
+    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/schedules/${enc(sid)}`, 'PUT', { label: v.label })) { showFlash('ng', '更新に失敗しました'); return false; }
+    await evChanged(); showFlash('ok', '日程名を更新しました');
   });
 }
 // テンプレートの steps から、使われている拠点の役割（A,B,C…）とそのステップ名を取り出す
@@ -1822,6 +1879,7 @@ function tplRoles(t) {
 function openTemplateScheduleForm() {
   if (!G.cpTemplates.length) { showFlash('warn', 'CPテンプレートがありません'); return; }
   const touched = {};
+  const st = { memoTouched: false, labelDirty: false };
   const build = (v = {}) => {
     const tid = v.template_id || G.cpTemplates[0].id;
     const tpl = G.cpTemplates.find(t => t.id === tid) || {};
@@ -1836,9 +1894,8 @@ function openTemplateScheduleForm() {
     return [
       { key: 'template_id', label: 'テンプレート', type: 'select', value: tid, options: opts(G.cpTemplates, 'id', 'name'),
         onChange: vals => { _fm.fields = build(vals); renderFormFields(); } },
-      { key: 'date', label: '日付', type: 'date', required: true, value: v.date || '',
-        onChange: vals => steps.forEach((_, i) => { if (!touched[i]) setFormValue('tod_' + i, inferTod(vals.date)); }) },
-      { key: 'label', label: 'ラベル', value: v.label || '' },
+      ...schedNameFields(v, st, vals => { _fm.fields = build(vals); renderFormFields(); },
+        { onDate: vals => steps.forEach((_, i) => { if (!touched[i]) vals['tod_' + i] = inferTod(vals.date); }) }),
       ...roles.map(r => ({
         key: 'role_' + r.role, label: `拠点${r.role}（${r.names}）`, type: 'select', newLoc: true,
         value: v['role_' + r.role] || '', options: () => locOptions('(なし)', true),
@@ -1869,7 +1926,7 @@ function openCpForm() {
   const first = G.evD.schedules[0];
   const init = { schedule_id: first.id, tod: inferTod(first.date), loc_id: '', direction: '発' };
   openForm('チェックポイントを追加', [
-    { key: 'schedule_id', label: '日程', type: 'select', value: init.schedule_id, options: opts(G.evD.schedules, 'id', s => s.date + (s.label && s.label !== s.date ? ' ' + s.label : '')),
+    { key: 'schedule_id', label: '日程', type: 'select', value: init.schedule_id, options: opts(G.evD.schedules, 'id', s => (s.label && s.label !== s.date ? s.label + ' · ' : '') + s.date),
       onChange: v => { const tod = inferTod(sched(v.schedule_id)?.date); setFormValue('tod', tod); refresh({ ...v, tod }); } },
     { key: 'loc_id', label: '拠点', type: 'select', newLoc: true, value: init.loc_id, options: () => locOptions('(なし)', true), onChange: refresh },
     { key: 'direction', label: '方向', type: 'select', value: init.direction, options: [{ v: '発', t: '発' }, { v: '着', t: '着' }], onChange: refresh },
