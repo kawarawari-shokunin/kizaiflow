@@ -20,7 +20,10 @@ function check(label, code) {
   }
 }
 
-for (const name of readdirSync(dir)) {
+for (const ent of readdirSync(dir, { withFileTypes: true })) {
+  if (!ent.isFile()) continue;
+  const name = ent.name;
+  if (!name.endsWith('.html') && !name.endsWith('.js')) continue;
   const src = readFileSync(join(dir, name), 'utf8');
   if (name.endsWith('.html')) {
     const scripts = [...src.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]);
