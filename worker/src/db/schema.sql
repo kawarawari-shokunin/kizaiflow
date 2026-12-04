@@ -264,3 +264,11 @@ CREATE TABLE IF NOT EXISTS vehicle_events (
   ts       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_vehicle_events_loc ON vehicle_events(org_id, loc_id, ts);
+
+-- ===== ログイン試行（失敗の記録。直近10分8回でロック） =====
+CREATE TABLE IF NOT EXISTS login_attempts (
+  org_id TEXT NOT NULL,
+  ip     TEXT NOT NULL,
+  ts     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(org_id, ip, ts);

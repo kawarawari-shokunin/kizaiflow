@@ -63,7 +63,9 @@
             body: JSON.stringify({ password: pw.value }),
           });
           if (res.ok) { root.remove(); resolve(); return; }
-          err.textContent = res.status === 401 ? 'パスワードが違います' : 'ログインできませんでした（' + res.status + '）';
+          err.textContent = res.status === 401 ? 'パスワードが違います'
+            : res.status === 429 ? '試行回数が多すぎます。しばらくしてからやり直してください'
+            : 'ログインできませんでした（' + res.status + '）';
         } catch {
           err.textContent = '通信に失敗しました';
         }

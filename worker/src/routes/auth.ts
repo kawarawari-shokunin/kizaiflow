@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { setCookie } from 'hono/cookie';
-import { createToken } from '../middleware/auth';
+import {
+  createToken, hashPassword, clientIp, isLocked, recordFail, clearFails, pruneAttempts, SESSION_COOKIE_OPTS,
+} from '../middleware/auth';
 import type { AppType } from '../types';
 
 export const authRouter = new Hono<AppType>();
@@ -28,27 +30,26 @@ authRouter.post('/login', async (c) => {
   const orgId = c.get('orgId') as string;
   const { password } = await c.req.json<{ password: string }>();
   const db = c.env.DB;
+  const ip = clientIp(c);
+
+  await pruneAttempts(db);
+  if (await isLocked(db, orgId, ip)) return c.json({ error: 'too many attempts' }, 429);
 
   const org = await db.prepare(
-    'SELECT password_hash FROM organizations WHERE org_id = ?'
-  ).bind(orgId).first<{ password_hash: string }>();
+    'SELECT password_hash FROM organizations WHERE org_id = ? AND archived_at IS NULL'
+  ).bind(orgId).first<{ password_hash: string | null }>();
 
   if (!org) return c.json({ error: 'organization not found' }, 404);
   if (!org.password_hash) return c.json({ error: 'no password set' }, 400);
 
-  // パスワード検証（bcryptの代わりにSHA-256で簡易実装）
-  const hash = await hashPassword(password);
-  if (hash !== org.password_hash) {
+  if (typeof password !== 'string' || (await hashPassword(password)) !== org.password_hash) {
+    await recordFail(db, orgId, ip);
     return c.json({ error: 'invalid password' }, 401);
   }
 
-  const token = createToken(orgId);
-  setCookie(c, 'session', token, {
-    httpOnly: true,
-    secure: true,
-    sameSite: 'Lax',
-    maxAge: 60 * 60 * 24 * 30,
-  });
+  await clearFails(db, orgId, ip);
+  const token = await createToken(orgId, org.password_hash);
+  setCookie(c, 'session', token, SESSION_COOKIE_OPTS);
 
   return c.json({ ok: true, token });
 });
@@ -58,8 +59,3 @@ authRouter.post('/logout', (c) => {
   setCookie(c, 'session', '', { maxAge: 0 });
   return c.json({ ok: true });
 });
-
-async function hashPassword(password: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
