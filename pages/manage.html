@@ -147,6 +147,10 @@ table.pv.log td.wrap { white-space: normal; min-width: 90px; }
   #mobSel { display: block; }
   #main { padding: 12px; }
 }
+@media (max-width: 767px) {
+  #ntfMain .crud-row, #ntfEvents .crud-row { flex-wrap: wrap; gap: 6px 8px; }
+  #ntfMain .crud-row-info, #ntfEvents .crud-row-info { flex: 1 1 100%; }
+}
 </style>
 </head>
 <body>
@@ -267,6 +271,18 @@ table.pv.log td.wrap { white-space: normal; min-width: 90px; }
         <div class="hint" id="logSummary"></div>
         <div class="tbl-wrap"><table class="pv log"><thead id="logHead"></thead><tbody id="logBody"></tbody></table></div>
         <div class="pager" id="logPager"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="sec-ntf">
+      <div class="card">
+        <div class="card-title">Discord通知</div>
+        <div id="ntfMain"><div class="empty">読み込み中...</div></div>
+      </div>
+      <div class="card">
+        <div class="card-title">イベントごとの通知先（上書き）</div>
+        <div class="hint">上書きがないイベントは、上の団体共通の通知先に送られます。出発・到着の通知は、イベントに紐づかないので団体共通にだけ送られます。</div>
+        <div id="ntfEvents"></div>
       </div>
     </section>
 
@@ -472,6 +488,7 @@ const SECTIONS = [
   { k: 'csm', icon: '🔋', t: '消耗品' },
   { k: 'arc', icon: '♻️', t: 'アーカイブ' },
   { k: 'log', icon: '📜', t: 'ログ' },
+  { k: 'ntf', icon: '🔔', t: '通知（Discord）' },
   { k: 'csv', icon: '📥', t: 'データ移行（CSV）' },
 ];
 
@@ -899,7 +916,7 @@ const fmtTs = iso => toJst(iso).slice(0, 16);
 const eqById = id => G.equipment.find(e => e.id === id);
 const csmById = id => G.consumables.find(c => c.id === id);
 const closeModalEl = id => document.getElementById(id).classList.remove('show');
-const LAZY = { cpt: () => loadTemplates(), snp: () => loadSnippets(), csm: () => refreshConsumables(), arc: () => loadArchive(), log: () => loadLogs() };
+const LAZY = { cpt: () => loadTemplates(), snp: () => loadSnippets(), csm: () => refreshConsumables(), arc: () => loadArchive(), log: () => loadLogs(), ntf: () => loadNotify() };
 
 // ===== CPテンプレート =====
 const T = { list: [], cur: null };
@@ -1431,9 +1448,105 @@ async function exportLogCsv() {
   const body = rows.map(x => move
     ? [toJst(x.ts), x.eq_id, x.eq_name, x.action, locDisp(x.loc), x.cp_id, x.operator, x.note]
     : [toJst(x.ts), x.eq_id, x.eq_name, x.action, x.operator, x.note]);
-  downloadCsv(`${move ? 'movement_log' : 'simple_log'}_${G.org?.org_id || 'org'}_${stamp()}.csv`, toCsv([head, ...body]));
+  downloadCsv(`${move ? 'movement_log' : 'simple_log'}_${G.org?.org_id || 'org'}_${stamp()}.csv`, toCsv([head, ...body], true));
   const cut = r.data.total > rows.length;
   showFlash(cut ? 'warn' : 'ok', cut ? `先頭${rows.length}件のみ書き出しました（全${r.data.total}件）` : `${rows.length}件を書き出しました`);
+}
+
+// ===== 通知（Discord） =====
+const N = { s: null, events: [] };
+async function loadNotify() {
+  const [s, ev] = await Promise.all([apiRaw('/api/notify/settings'), apiRaw('/api/events')]);
+  if (!s.ok) { document.getElementById('ntfMain').innerHTML = '<div class="empty">読み込めませんでした</div>'; return; }
+  N.s = s.data; N.events = ev.ok && Array.isArray(ev.data) ? ev.data : [];
+  renderNotify();
+}
+function renderNotify() {
+  const s = N.s;
+  document.getElementById('ntfMain').innerHTML = `
+    <div class="crud-row"><div class="crud-row-info">
+      <div class="crud-row-sub">団体共通のWebhook</div>
+      <div class="crud-row-name" style="font-size:13px; word-break:break-all; white-space:normal;">${s.has_url ? esc(s.url_masked) : '未設定（通知は送られません）'}</div></div>
+      <button class="crud-edit-btn" onclick="openNotifyUrl()">${s.has_url ? '変更' : '設定'}</button>
+      ${s.has_url ? '<button class="crud-edit-btn" id="ntfTestBtn" onclick="testNotify()">テスト送信</button><button class="crud-del-btn" onclick="clearNotifyUrl()">解除</button>' : ''}
+    </div>
+    <div class="hint" id="ntfTestResult"></div>
+    <div class="opt-group">
+      <div class="opt-title">通知する内容</div>
+      <label><input type="checkbox" ${s.notify_vehicle ? 'checked' : ''} onchange="setNotifyFlag('notify_vehicle', this.checked)">🚚 機材車の出発・到着</label>
+      <label><input type="checkbox" ${s.notify_cp_complete ? 'checked' : ''} onchange="setNotifyFlag('notify_cp_complete', this.checked)">✅ チェックポイントの全件チェック完了</label>
+    </div>
+    <div class="hint">Webhook URLの取り方: Discordで通知したいチャンネルの「チャンネルの編集」→「連携サービス」→「ウェブフック」→「新しいウェブフック」→「ウェブフックURLをコピー」。<b>このURLを知っていれば誰でもそのチャンネルに投稿できるので、秘密にしてください。</b>保存後は、一部を伏せて表示します。</div>`;
+
+  const used = new Set(s.events.map(e => e.event_id));
+  const free = N.events.filter(e => !used.has(e.id));
+  document.getElementById('ntfEvents').innerHTML = (s.events.map(e => `<div class="crud-row">
+      <div class="crud-row-info">
+        <div class="crud-row-name">${esc(e.event_name)}</div>
+        <div class="crud-row-sub">${e.has_url ? esc(e.url_masked) : '団体共通の通知先を使う'}${e.enabled ? '' : '　<span class="tag">通知オフ</span>'}</div>
+      </div>
+      <label style="display:flex; align-items:center; gap:4px; font-size:12px; cursor:pointer;"><input type="checkbox" style="width:auto; min-height:0;" ${e.enabled ? 'checked' : ''} onchange="setEventNotifyEnabled('${esc(e.event_id)}', this.checked)">通知する</label>
+      <button class="crud-edit-btn" onclick="openEventNotifyUrl('${esc(e.event_id)}')">URL</button>
+      ${e.has_url ? `<button class="crud-edit-btn" onclick="testNotify('${esc(e.event_id)}')">テスト</button>` : ''}
+      <button class="crud-del-btn" onclick="deleteEventNotify('${esc(e.event_id)}')">解除</button>
+    </div>`).join('') || '<div class="empty">上書きしているイベントはありません</div>') +
+    (free.length ? `<div class="row-btns" style="margin-top:12px;">
+      <select id="ntfEventSel" style="flex:1; min-width:160px;">${free.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}</select>
+      <button class="btn btn-primary" onclick="addEventNotify()">追加</button></div>` : '');
+}
+const NTF_ERR = { 400: 'Discord Webhook URLの形式ではありません（https://discord.com/api/webhooks/… の形式です）', 404: 'イベントが見つかりません' };
+async function saveNotify(patch) {
+  const r = await apiRaw('/api/notify/settings', 'PUT', patch);
+  if (!r.ok) { showFlash('ng', NTF_ERR[r.status] || '保存に失敗しました'); return false; }
+  await loadNotify(); return true;
+}
+function openNotifyUrl() {
+  openForm('団体共通のWebhook URL', [{ key: 'url', label: 'Webhook URL', required: true, value: '' }], async v => {
+    if (!await saveNotify({ discord_webhook_url: v.url })) return false;
+    showFlash('ok', '保存しました。「テスト送信」で届くか確認してください');
+  });
+}
+async function clearNotifyUrl() {
+  if (!confirm('団体共通のWebhookを解除すると、通知は送られなくなります。解除しますか？')) return;
+  if (await saveNotify({ discord_webhook_url: '' })) showFlash('ok', '解除しました');
+}
+async function setNotifyFlag(key, on) {
+  if (!await saveNotify({ [key]: on })) renderNotify();
+}
+async function testNotify(eventId) {
+  const btn = document.getElementById('ntfTestBtn'), out = document.getElementById('ntfTestResult');
+  if (btn) btn.disabled = true;
+  out.textContent = '送信中...';
+  const r = await apiRaw('/api/notify/test', 'POST', eventId ? { event_id: eventId } : {});
+  let msg, type = 'ng';
+  if (r.status === 429) msg = 'テスト送信は10秒に1回までです。少し待ってからやり直してください';
+  else if (r.status === 400) msg = 'Webhookが設定されていません';
+  else if (!r.ok) msg = `テスト送信に失敗しました（${r.status}）`;
+  else if (r.data.ok) { msg = 'テスト送信しました。Discordのチャンネルに届いているか確認してください'; type = 'ok'; }
+  else msg = r.data.status ? `Discordがエラー（${r.data.status}）を返しました。URLが正しいか確認してください` : 'Discordに接続できませんでした';
+  out.textContent = msg; out.style.color = type === 'ok' ? 'var(--ok)' : 'var(--ng)';
+  showFlash(type, msg);
+  if (btn) setTimeout(() => { btn.disabled = false; }, 10000);
+}
+function addEventNotify() { const id = document.getElementById('ntfEventSel')?.value; if (id) openEventNotifyUrl(id); }
+function openEventNotifyUrl(eventId) {
+  const name = N.events.find(e => e.id === eventId)?.name || N.s.events.find(e => e.event_id === eventId)?.event_name || eventId;
+  openForm(`${name} の通知先`, [{ key: 'url', label: 'Webhook URL（空欄なら団体共通のまま）', value: '' }], async v => {
+    const r = await apiRaw(`/api/notify/events/${enc(eventId)}`, 'PUT', v.url ? { discord_webhook_url: v.url } : {});
+    if (!r.ok) { showFlash('ng', NTF_ERR[r.status] || '保存に失敗しました'); return false; }
+    showFlash('ok', '保存しました'); await loadNotify();
+  });
+}
+async function setEventNotifyEnabled(eventId, on) {
+  const r = await apiRaw(`/api/notify/events/${enc(eventId)}`, 'PUT', { enabled: on });
+  if (!r.ok) showFlash('ng', '保存に失敗しました');
+  await loadNotify();
+}
+async function deleteEventNotify(eventId) {
+  if (!confirm('このイベントの上書きを解除します（団体共通の通知先に戻ります）。よろしいですか？')) return;
+  const r = await apiRaw(`/api/notify/events/${enc(eventId)}`, 'DELETE');
+  if (!r.ok) showFlash('ng', '解除に失敗しました');
+  await loadNotify();
 }
 
 // ===== CSV: 共通 =====
@@ -1445,7 +1558,8 @@ function csvCell(v) {
   v = String(v ?? '');
   return /[",\r\n]/.test(v) || /^\s|\s$/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 }
-function toCsv(rows) { return rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'; }
+const formulaSafe = v => (/^[=+\-@\t\r]/.test(String(v ?? '')) ? "'" + v : v);
+function toCsv(rows, safe) { const cell = safe ? v => csvCell(formulaSafe(v)) : csvCell; return rows.map(r => r.map(cell).join(',')).join('\r\n') + '\r\n'; }
 function downloadCsv(name, text) {
   const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
