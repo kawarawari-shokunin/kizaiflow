@@ -202,6 +202,47 @@ eventItemsRouter.post('/:eventId/schedules/from-template', async (c) => {
   return c.json({ ok: true, schedule_id: schedId });
 });
 
+// 持ち出しリスト項目の更新
+eventItemsRouter.put('/:eventId/items/:itemId', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const { eventId, itemId } = c.req.param();
+  const body = await c.req.json<any>();
+  const fields: string[] = [];
+  const values: any[] = [];
+  if ('quantity' in body) { fields.push('quantity = ?'); values.push(body.quantity); }
+  if ('skip_cps' in body) { fields.push('skip_cps = ?'); values.push(body.skip_cps ? JSON.stringify(body.skip_cps) : null); }
+  if (fields.length === 0) return c.json({ ok: true });
+  values.push(itemId, orgId, eventId);
+  await c.env.DB.prepare(
+    `UPDATE event_items SET ${fields.join(', ')} WHERE id = ? AND org_id = ? AND event_id = ?`
+  ).bind(...values).run();
+  return c.json({ ok: true });
+});
+
+// 持ち出しリスト項目の削除（チェック状態も削除）
+eventItemsRouter.delete('/:eventId/items/:itemId', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const { eventId, itemId } = c.req.param();
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare('DELETE FROM check_status WHERE org_id = ? AND event_id = ? AND event_item_id = ?').bind(orgId, eventId, itemId),
+    db.prepare('DELETE FROM event_items WHERE id = ? AND org_id = ? AND event_id = ?').bind(itemId, orgId, eventId),
+  ]);
+  return c.json({ ok: true });
+});
+
+// チェックポイント削除（チェック状態も削除）
+eventItemsRouter.delete('/:eventId/checkpoints/:cpId', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const { eventId, cpId } = c.req.param();
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare('DELETE FROM check_status WHERE org_id = ? AND event_id = ? AND checkpoint_id = ?').bind(orgId, eventId, cpId),
+    db.prepare('DELETE FROM event_checkpoints WHERE id = ? AND org_id = ? AND event_id = ?').bind(cpId, orgId, eventId),
+  ]);
+  return c.json({ ok: true });
+});
+
 // チェック状態の更新
 eventItemsRouter.put('/:eventId/check', async (c) => {
   const orgId = c.get('orgId') as string;

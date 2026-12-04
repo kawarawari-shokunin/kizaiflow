@@ -147,6 +147,22 @@ eventsRouter.post('/:id/schedules', async (c) => {
   return c.json({ id: schedId });
 });
 
+// 日程削除（配下のチェックポイントとチェック状態も削除）
+eventsRouter.delete('/:id/schedules/:scheduleId', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const eventId = c.req.param('id');
+  const scheduleId = c.req.param('scheduleId');
+  const db = c.env.DB;
+  await db.batch([
+    db.prepare(`DELETE FROM check_status WHERE org_id = ? AND event_id = ? AND checkpoint_id IN
+      (SELECT id FROM event_checkpoints WHERE org_id = ? AND event_id = ? AND schedule_id = ?)`)
+      .bind(orgId, eventId, orgId, eventId, scheduleId),
+    db.prepare('DELETE FROM event_checkpoints WHERE org_id = ? AND event_id = ? AND schedule_id = ?').bind(orgId, eventId, scheduleId),
+    db.prepare('DELETE FROM event_schedules WHERE id = ? AND org_id = ? AND event_id = ?').bind(scheduleId, orgId, eventId),
+  ]);
+  return c.json({ ok: true });
+});
+
 // CSV書き出し
 eventsRouter.get('/:id/export/csv', async (c) => {
   const orgId = c.get('orgId') as string;

@@ -193,12 +193,12 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 .id-btn-no { background: #1a1a2a; color: var(--muted); border: 1px solid var(--border); }
 
 /* ===== CRUDモーダル ===== */
-#eqModal, #locModal {
+#eqModal, #locModal, #fmModal, #pickModal {
   display: none; position: fixed; inset: 0; z-index: 300;
   background: rgba(0,0,0,0.85); align-items: center; justify-content: center;
   overflow-y: auto; padding: 16px;
 }
-#eqModal.show, #locModal.show { display: flex; }
+#eqModal.show, #locModal.show, #fmModal.show, #pickModal.show { display: flex; }
 .crud-modal-box {
   background: var(--bg2); border: 1px solid var(--border); border-radius: 16px;
   padding: 24px; width: 100%; max-width: 440px;
@@ -227,6 +227,11 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
                  background: transparent; color: var(--text); cursor: pointer; font-size: 12px; flex-shrink:0; }
 .crud-del-btn  { padding: 4px 10px; border: 1px solid var(--ng); border-radius: 6px;
                  background: transparent; color: var(--ng); cursor: pointer; font-size: 12px; flex-shrink:0; }
+.ev-dir { display:inline-block; min-width:26px; text-align:center; padding:2px 6px; border-radius:6px; font-size:12px; font-weight:bold; }
+.ev-dir.dep { background:rgba(239,68,68,0.15); color:#ef4444; }
+.ev-dir.arr { background:rgba(34,197,94,0.15); color:#22c55e; }
+.ev-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.ev-btns { display:flex; gap:6px; flex-wrap:wrap; }
 </style>
 </head>
 <body>
@@ -339,11 +344,23 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
     <!-- ===== イベントタブ ===== -->
     <div id="tab-event" class="tab-pane">
       <div class="tab-scroll">
-        <div class="card">
-          <div class="card-title">イベント一覧</div>
-          <div id="eventList">
-            <div style="color:var(--muted);">読み込み中...</div>
+        <div id="eventListView">
+          <div class="card">
+            <div class="ev-head">
+              <div class="card-title" style="margin-bottom:0;">イベント一覧</div>
+              <button class="crud-add-btn" onclick="openEventForm()">＋ イベント追加</button>
+            </div>
+            <div id="eventList">
+              <div style="color:var(--muted);">読み込み中...</div>
+            </div>
           </div>
+        </div>
+        <div id="eventDetailView" style="display:none;">
+          <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+            <button class="crud-edit-btn" onclick="closeEventDetail()">← 一覧へ</button>
+            <div id="evDetailTitle" style="font-weight:bold; font-size:16px;"></div>
+          </div>
+          <div id="evDetailBody"></div>
         </div>
       </div>
     </div>
@@ -367,6 +384,13 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
             <button class="crud-add-btn" onclick="openLocModal()">＋ 追加</button>
           </div>
           <div id="adminLocList"></div>
+        </div>
+        <div class="card">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+            <div class="card-title" style="margin-bottom:0;">作業者</div>
+            <button class="crud-add-btn" onclick="openOpForm()">＋ 追加</button>
+          </div>
+          <div id="adminOpList"></div>
         </div>
       </div>
     </div>
@@ -435,6 +459,32 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
   </div>
 </div>
 
+<!-- 汎用フォームモーダル -->
+<div id="fmModal">
+  <div class="crud-modal-box">
+    <div class="crud-modal-title" id="fmTitle"></div>
+    <div id="fmBody"></div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeForm()">キャンセル</button>
+      <button class="crud-btn-save" onclick="submitForm()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 機材ピッカーモーダル -->
+<div id="pickModal">
+  <div class="crud-modal-box">
+    <div class="crud-modal-title">機材を追加</div>
+    <div class="crud-field">
+      <input type="search" id="pickSearch" placeholder="名前・ID・カテゴリで検索..." oninput="renderPicker()" />
+    </div>
+    <div id="pickList" style="max-height:50vh; overflow-y:auto;"></div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closePicker()">閉じる</button>
+    </div>
+  </div>
+</div>
+
 <!-- 拠点フォームモーダル -->
 <div id="locModal">
   <div class="crud-modal-box">
@@ -482,6 +532,10 @@ const G = {
   locations: [],
   events: [],
   operators: [],
+  cpTemplates: [],
+  snippets: [],
+  evDetailId: '',
+  evD: { schedules: [], checkpoints: [], items: [] },
   checkpoints: [],
   eventItems: [],
   checkStatus: [],
@@ -500,21 +554,17 @@ window.onload = async function() {
   G.events    = data.events    || [];
   G.operators = data.operators || [];
 
-  // セレクト初期化
-  const evSel = document.getElementById('checkEventSel');
-  G.events.filter(e => !e.archived_at).forEach(ev => {
-    evSel.innerHTML += `<option value="${esc(ev.id)}">${esc(ev.name)}</option>`;
-  });
-  const opSel = document.getElementById('checkOperatorSel');
-  G.operators.forEach(op => {
-    opSel.innerHTML += `<option value="${esc(op.name)}">${esc(op.name)}</option>`;
-  });
+  G.cpTemplates = data.cpTemplates || [];
+  G.snippets    = data.snippets    || [];
+  rebuildEventSel();
+  rebuildOperatorSel();
 
   renderLocations();
   renderOps();
   renderEventList();
   renderAdminEq();
   renderAdminLoc();
+  renderAdminOps();
 
   document.getElementById('loadOverlay').style.display = 'none';
   document.getElementById('loadingDot').classList.add('ok');
@@ -789,16 +839,17 @@ function renderOps() {
 // ===== イベント一覧 =====
 function renderEventList() {
   const html = G.events.filter(e => !e.archived_at).map(ev =>
-    `<div style="display:flex; justify-content:space-between; align-items:center;
-                 padding:12px 0; border-bottom:1px solid var(--border);">
-      <div>
-        <div style="font-weight:bold;">${esc(ev.name)}</div>
-        <div style="font-size:12px; color:var(--muted);">${esc(ev.id)}</div>
+    `<div class="crud-row">
+      <div class="crud-row-info">
+        <div class="crud-row-name">${esc(ev.name)}</div>
+        <div class="crud-row-sub">${esc(ev.id)}${ev.status ? ' · ' + esc(ev.status) : ''}${ev.note ? ' · ' + esc(ev.note) : ''}</div>
       </div>
-      <button class="btn btn-primary" style="font-size:12px; padding:8px 14px;"
-              onclick="document.getElementById('checkEventSel').value='${esc(ev.id)}'; onCheckEventChange(); showTab('checklist');">
-        チェック
-      </button>
+      <div class="ev-btns">
+        <button class="crud-add-btn" onclick="document.getElementById('checkEventSel').value='${esc(ev.id)}'; onCheckEventChange(); showTab('checklist');">チェック</button>
+        <button class="crud-edit-btn" onclick="openEventDetail('${esc(ev.id)}')">詳細</button>
+        <button class="crud-edit-btn" onclick="openEventForm(G.events.find(e=>e.id==='${esc(ev.id)}'))">編集</button>
+        <button class="crud-del-btn" onclick="deleteEvent('${esc(ev.id)}')">削除</button>
+      </div>
     </div>`
   ).join('') || '<div style="color:var(--muted);">イベントなし</div>';
   const el = document.getElementById('eventList');
@@ -943,6 +994,325 @@ async function deleteLoc(id) {
   if (!res && res !== null) return;
   G.locations = G.locations.filter(l => l.id !== id);
   renderAdminLoc();
+  showFlash('ok', '削除しました');
+}
+
+// ===== 汎用フォーム =====
+let _fm = null;
+const enc = encodeURIComponent;
+function openForm(title, fields, onSave) {
+  _fm = { fields, onSave };
+  document.getElementById('fmTitle').textContent = title;
+  document.getElementById('fmBody').innerHTML = fields.map((f, i) => {
+    const id = 'fm_' + i, label = esc(f.label) + (f.required ? ' *' : '');
+    if (f.type === 'select') {
+      return `<div class="crud-field"><label>${label}</label><select id="${id}">${
+        f.options.map(o => `<option value="${esc(o.v)}"${o.v === f.value ? ' selected' : ''}>${esc(o.t)}</option>`).join('')
+      }</select></div>`;
+    }
+    if (f.type === 'checkbox') {
+      return `<div class="crud-field" style="flex-direction:row; align-items:center; gap:10px;">
+        <input type="checkbox" id="${id}" style="width:auto;"${f.value ? ' checked' : ''}>
+        <label style="text-transform:none; font-size:13px;">${esc(f.label)}</label></div>`;
+    }
+    if (f.type === 'textarea') {
+      return `<div class="crud-field"><label>${label}</label><textarea id="${id}" rows="3">${esc(f.value)}</textarea></div>`;
+    }
+    return `<div class="crud-field"><label>${label}</label><input type="${f.type || 'text'}" id="${id}" value="${esc(f.value)}"></div>`;
+  }).join('');
+  document.getElementById('fmModal').classList.add('show');
+}
+function closeForm() { document.getElementById('fmModal').classList.remove('show'); _fm = null; }
+async function submitForm() {
+  if (!_fm) return;
+  const vals = {};
+  for (let i = 0; i < _fm.fields.length; i++) {
+    const f = _fm.fields[i], el = document.getElementById('fm_' + i);
+    const v = f.type === 'checkbox' ? el.checked : el.value.trim();
+    if (f.required && !v) { showFlash('ng', `${f.label}は必須です`); return; }
+    vals[f.key] = v;
+  }
+  if (await _fm.onSave(vals) !== false) closeForm();
+}
+const opts = (arr, v, t, blank) => [...(blank ? [{ v: '', t: blank }] : []), ...arr.map(x => ({ v: x[v], t: typeof t === 'function' ? t(x) : x[t] }))];
+
+// ===== セレクト再生成 =====
+function rebuildEventSel() {
+  const sel = document.getElementById('checkEventSel'), cur = sel.value;
+  sel.innerHTML = '<option value="">-- イベントを選択 --</option>' +
+    G.events.filter(e => !e.archived_at).map(ev => `<option value="${esc(ev.id)}">${esc(ev.name)}</option>`).join('');
+  sel.value = G.events.some(e => e.id === cur && !e.archived_at) ? cur : '';
+}
+function rebuildOperatorSel() {
+  const sel = document.getElementById('checkOperatorSel'), cur = sel.value;
+  sel.innerHTML = '<option value="">-- 作業者 --</option>' +
+    G.operators.map(op => `<option value="${esc(op.name)}">${esc(op.name)}</option>`).join('');
+  sel.value = G.operators.some(o => o.name === cur) ? cur : '';
+}
+async function refreshChecklist(eventId) {
+  if (G.selectedEventId !== eventId) return;
+  const cur = G.selectedCpId, dir = G.selectedCpDir;
+  await onCheckEventChange();
+  if (cur && G.checkpoints.some(c => c.id === cur)) await selectCp(cur, dir);
+}
+
+// ===== イベントCRUD =====
+function afterEventsChanged() { rebuildEventSel(); renderEventList(); }
+function openEventForm(ev = null) {
+  const statuses = ['準備中', '進行中', '終了'];
+  if (ev?.status && !statuses.includes(ev.status)) statuses.push(ev.status);
+  openForm(ev ? 'イベントを編集' : 'イベントを追加', [
+    { key: 'name', label: '名前', required: true, value: ev?.name || '' },
+    { key: 'note', label: 'メモ', type: 'textarea', value: ev?.note || '' },
+    { key: 'status', label: '状態', type: 'select', value: ev?.status || '準備中', options: statuses.map(x => ({ v: x, t: x })) },
+  ], async v => {
+    if (ev) {
+      if (!await apiFetch(`/api/events/${enc(ev.id)}`, 'PUT', v)) { showFlash('ng', '更新に失敗しました'); return false; }
+      Object.assign(ev, v);
+      if (G.evDetailId === ev.id) renderEventDetail();
+    } else {
+      const r = await apiFetch('/api/events', 'POST', v);
+      if (!r) { showFlash('ng', '追加に失敗しました'); return false; }
+      G.events.unshift({ id: r.id, ...v, created_at: new Date().toISOString() });
+    }
+    afterEventsChanged();
+    showFlash('ok', ev ? '更新しました' : '追加しました');
+  });
+}
+async function deleteEvent(id) {
+  if (!confirm(`「${G.events.find(e => e.id === id)?.name || id}」を削除しますか？`)) return;
+  if (!await apiFetch(`/api/events/${enc(id)}`, 'DELETE')) { showFlash('ng', '削除に失敗しました'); return; }
+  G.events = G.events.filter(e => e.id !== id);
+  const wasSelected = G.selectedEventId === id;
+  afterEventsChanged();
+  if (wasSelected) await onCheckEventChange();
+  if (G.evDetailId === id) closeEventDetail();
+  showFlash('ok', '削除しました');
+}
+
+// ===== イベント詳細 =====
+async function openEventDetail(id) {
+  G.evDetailId = id;
+  G.evD = { schedules: [], checkpoints: [], items: [] };
+  document.getElementById('eventListView').style.display = 'none';
+  document.getElementById('eventDetailView').style.display = '';
+  document.getElementById('evDetailBody').innerHTML = '<div style="color:var(--muted);">読み込み中...</div>';
+  await loadEventDetail();
+}
+function closeEventDetail() {
+  G.evDetailId = '';
+  document.getElementById('eventDetailView').style.display = 'none';
+  document.getElementById('eventListView').style.display = '';
+}
+async function loadEventDetail() {
+  const id = enc(G.evDetailId);
+  const [schedules, checkpoints, items] = await Promise.all([
+    apiFetch(`/api/events/${id}/schedules`),
+    apiFetch(`/api/events/${id}/checkpoints`),
+    apiFetch(`/api/events/${id}/items`),
+  ]);
+  G.evD = { schedules: schedules || [], checkpoints: checkpoints || [], items: items || [] };
+  renderEventDetail();
+}
+async function evChanged() {
+  await loadEventDetail();
+  refreshChecklist(G.evDetailId);
+}
+const locLabel = id => G.locations.find(l => l.id === id)?.name || id || '';
+function itemLabel(i) {
+  if (i.item_type === 'equipment') return G.equipment.find(e => e.id === i.item_id)?.name || i.item_id;
+  return i.item_id;
+}
+function renderEventDetail() {
+  const ev = G.events.find(e => e.id === G.evDetailId);
+  const d = G.evD;
+  document.getElementById('evDetailTitle').textContent = ev?.name || G.evDetailId;
+
+  const sched = d.schedules.map(s => {
+    const cps = d.checkpoints.filter(c => c.schedule_id === s.id);
+    return `<div style="margin-bottom:14px;">
+      <div class="crud-row" style="border-bottom:none; padding-bottom:4px;">
+        <div class="crud-row-info"><div class="crud-row-name">${esc(s.date)}${s.label && s.label !== s.date ? ' · ' + esc(s.label) : ''}</div></div>
+        <button class="crud-del-btn" onclick="deleteSchedule('${esc(s.id)}')">日程削除</button>
+      </div>
+      ${cps.map(c => `<div class="crud-row" style="padding-left:12px;">
+        <span class="ev-dir ${c.direction === '発' ? 'dep' : 'arr'}">${esc(c.direction)}</span>
+        <div class="crud-row-info"><div class="crud-row-name">${esc(c.name)}</div><div class="crud-row-sub">${esc(locLabel(c.loc_id))}</div></div>
+        <button class="crud-del-btn" onclick="deleteCp('${esc(c.id)}')">削除</button>
+      </div>`).join('') || '<div class="crud-row-sub" style="padding-left:12px;">チェックポイントなし</div>'}
+    </div>`;
+  }).join('') || '<div style="color:var(--muted);">日程がありません。先に「日程追加」または「テンプレートから日程追加」で日程を作成してください。</div>';
+
+  const items = d.items.map(i => `<div class="crud-row">
+    <div class="crud-row-info">
+      <div class="crud-row-name">${esc(itemLabel(i))}</div>
+      <div class="crud-row-sub">${esc(i.item_id)}${i.item_type !== 'equipment' ? ' · 消耗品' : ''}${i.quantity > 1 ? ' × ' + esc(i.quantity) : ''}</div>
+    </div>
+    <button class="crud-del-btn" onclick="deleteEventItem('${esc(i.id)}')">削除</button>
+  </div>`).join('') || '<div style="color:var(--muted);">持ち出し機材がありません</div>';
+
+  document.getElementById('evDetailBody').innerHTML = `
+    <div class="card">
+      <div class="ev-head">
+        <div class="card-title" style="margin-bottom:0;">日程・チェックポイント</div>
+        <div class="ev-btns">
+          <button class="crud-add-btn" onclick="openTemplateScheduleForm()">テンプレートから日程追加</button>
+          <button class="crud-add-btn" onclick="openScheduleForm()">日程追加</button>
+          <button class="crud-add-btn" onclick="openCpForm()">CP追加</button>
+        </div>
+      </div>
+      ${sched}
+    </div>
+    <div class="card">
+      <div class="ev-head">
+        <div class="card-title" style="margin-bottom:0;">持ち出しリスト（${d.items.length}件）</div>
+        <div class="ev-btns">
+          <button class="crud-add-btn" onclick="openEquipPicker()">機材追加</button>
+          <button class="crud-add-btn" onclick="openSnippetForm()">スニペットから追加</button>
+          <button class="crud-add-btn" onclick="openCopyEventForm()">過去イベントからコピー</button>
+        </div>
+      </div>
+      ${items}
+    </div>`;
+}
+
+// 日程・CP
+function openScheduleForm() {
+  openForm('日程を追加', [
+    { key: 'date', label: '日付', type: 'date', required: true, value: '' },
+    { key: 'label', label: 'ラベル', value: '' },
+  ], async v => {
+    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/schedules`, 'POST', v)) { showFlash('ng', '追加に失敗しました'); return false; }
+    await evChanged(); showFlash('ok', '日程を追加しました');
+  });
+}
+function openTemplateScheduleForm() {
+  if (!G.cpTemplates.length) { showFlash('warn', 'CPテンプレートがありません'); return; }
+  openForm('テンプレートから日程追加', [
+    { key: 'template_id', label: 'テンプレート', type: 'select', value: G.cpTemplates[0].id, options: opts(G.cpTemplates, 'id', 'name') },
+    { key: 'date', label: '日付', type: 'date', required: true, value: '' },
+    { key: 'label', label: 'ラベル', value: '' },
+    { key: 'loc_a_id', label: '拠点A', type: 'select', value: '', options: opts(G.locations, 'id', 'name', '(なし)') },
+    { key: 'loc_b_id', label: '拠点B', type: 'select', value: '', options: opts(G.locations, 'id', 'name', '(なし)') },
+  ], async v => {
+    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/schedules/from-template`, 'POST', v)) { showFlash('ng', '追加に失敗しました'); return false; }
+    await evChanged(); showFlash('ok', '日程を追加しました');
+  });
+}
+function openCpForm() {
+  if (!G.evD.schedules.length) { showFlash('warn', '先に日程を追加してください'); return; }
+  openForm('チェックポイントを追加', [
+    { key: 'schedule_id', label: '日程', type: 'select', value: G.evD.schedules[0].id, options: opts(G.evD.schedules, 'id', s => s.date + (s.label && s.label !== s.date ? ' ' + s.label : '')) },
+    { key: 'name', label: '名前', required: true, value: '' },
+    { key: 'loc_id', label: '拠点', type: 'select', value: '', options: opts(G.locations, 'id', 'name', '(なし)') },
+    { key: 'direction', label: '方向', type: 'select', value: '発', options: [{ v: '発', t: '発' }, { v: '着', t: '着' }] },
+  ], async v => {
+    v.order_num = G.evD.checkpoints.filter(c => c.schedule_id === v.schedule_id).length;
+    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/checkpoints`, 'POST', v)) { showFlash('ng', '追加に失敗しました'); return false; }
+    await evChanged(); showFlash('ok', 'CPを追加しました');
+  });
+}
+async function deleteSchedule(sid) {
+  if (!confirm('この日程とチェックポイント、チェック状態を削除しますか？')) return;
+  if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/schedules/${enc(sid)}`, 'DELETE')) { showFlash('ng', '削除に失敗しました'); return; }
+  await evChanged(); showFlash('ok', '削除しました');
+}
+async function deleteCp(cid) {
+  if (!confirm('このチェックポイントとチェック状態を削除しますか？')) return;
+  if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/checkpoints/${enc(cid)}`, 'DELETE')) { showFlash('ng', '削除に失敗しました'); return; }
+  await evChanged(); showFlash('ok', '削除しました');
+}
+
+// 持ち出しリスト
+function openEquipPicker() {
+  document.getElementById('pickSearch').value = '';
+  renderPicker();
+  document.getElementById('pickModal').classList.add('show');
+}
+function closePicker() {
+  document.getElementById('pickModal').classList.remove('show');
+  refreshChecklist(G.evDetailId);
+}
+function renderPicker() {
+  const q = document.getElementById('pickSearch').value.trim().toLowerCase();
+  const have = new Set(G.evD.items.filter(i => i.item_type === 'equipment').map(i => i.item_id));
+  const list = G.equipment.filter(e => !have.has(e.id) &&
+    (!q || [e.name, e.id, e.category].some(x => (x || '').toLowerCase().includes(q)))).slice(0, 50);
+  document.getElementById('pickList').innerHTML = list.map(e => `<div class="crud-row" style="cursor:pointer;" onclick="addEquipToEvent('${esc(e.id)}')">
+    <div class="crud-row-info"><div class="crud-row-name">${esc(e.name)}</div><div class="crud-row-sub">${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}</div></div>
+    <span style="color:var(--blue); font-size:20px;">＋</span>
+  </div>`).join('') || '<div style="color:var(--muted); padding:8px 0;">該当なし</div>';
+}
+async function addEquipToEvent(eqId) {
+  const r = await apiFetch(`/api/events/${enc(G.evDetailId)}/items`, 'POST', { item_type: 'equipment', item_id: eqId });
+  if (!r) { showFlash('ng', '追加に失敗しました'); return; }
+  G.evD.items.push({ id: r.id, item_type: 'equipment', item_id: eqId, quantity: 1 });
+  renderPicker(); renderEventDetail();
+  showFlash('ok', '追加しました');
+}
+function openSnippetForm() {
+  if (!G.snippets.length) { showFlash('warn', '登録済みスニペットがありません'); return; }
+  openForm('スニペットから追加', [
+    { key: 'snippet_id', label: 'スニペット', type: 'select', value: G.snippets[0].id, options: opts(G.snippets, 'id', 'name') },
+  ], async v => {
+    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/items/from-snippet`, 'POST', v)) { showFlash('ng', '追加に失敗しました'); return false; }
+    await evChanged(); showFlash('ok', '追加しました');
+  });
+}
+function openCopyEventForm() {
+  const others = G.events.filter(e => e.id !== G.evDetailId && !e.archived_at);
+  if (!others.length) { showFlash('warn', 'コピー元のイベントがありません'); return; }
+  openForm('過去イベントからコピー', [
+    { key: 'source_event_id', label: 'コピー元', type: 'select', value: others[0].id, options: opts(others, 'id', 'name') },
+    { key: 'copy_schedules', label: '日程もコピーする', type: 'checkbox', value: true },
+    { key: 'copy_checkpoints', label: 'チェックポイントもコピーする（日程コピー時のみ）', type: 'checkbox', value: true },
+  ], async v => {
+    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/items/from-event`, 'POST', v)) { showFlash('ng', 'コピーに失敗しました'); return false; }
+    await evChanged(); showFlash('ok', 'コピーしました');
+  });
+}
+async function deleteEventItem(itemId) {
+  const it = G.evD.items.find(i => i.id === itemId);
+  if (!confirm(`「${it ? itemLabel(it) : itemId}」をリストから外しますか？（チェック状態も削除）`)) return;
+  if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/items/${enc(itemId)}`, 'DELETE')) { showFlash('ng', '削除に失敗しました'); return; }
+  await evChanged(); showFlash('ok', '削除しました');
+}
+
+// ===== 作業者CRUD =====
+function renderAdminOps() {
+  const el = document.getElementById('adminOpList');
+  if (!el) return;
+  el.innerHTML = G.operators.map(o => `<div class="crud-row">
+    <div class="crud-row-info"><div class="crud-row-name">${esc(o.name)}</div><div class="crud-row-sub">${esc(o.id)}</div></div>
+    <button class="crud-edit-btn" onclick="openOpForm(G.operators.find(x=>x.id==='${esc(o.id)}'))">編集</button>
+    <button class="crud-del-btn" onclick="deleteOp('${esc(o.id)}')">削除</button>
+  </div>`).join('') || '<div style="color:var(--muted);">データなし</div>';
+}
+function afterOperatorsChanged() {
+  G.operators.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  rebuildOperatorSel(); renderAdminOps();
+}
+function openOpForm(op = null) {
+  openForm(op ? '作業者を編集' : '作業者を追加', [
+    { key: 'name', label: '名前', required: true, value: op?.name || '' },
+  ], async v => {
+    if (op) {
+      if (!await apiFetch(`/api/operators/${enc(op.id)}`, 'PUT', v)) { showFlash('ng', '更新に失敗しました'); return false; }
+      op.name = v.name;
+    } else {
+      const r = await apiFetch('/api/operators', 'POST', v);
+      if (!r) { showFlash('ng', '追加に失敗しました'); return false; }
+      G.operators.push({ id: r.id, name: v.name });
+    }
+    afterOperatorsChanged();
+    showFlash('ok', op ? '更新しました' : '追加しました');
+  });
+}
+async function deleteOp(id) {
+  if (!confirm(`「${G.operators.find(o => o.id === id)?.name || id}」を削除しますか？`)) return;
+  if (!await apiFetch(`/api/operators/${enc(id)}`, 'DELETE')) { showFlash('ng', '削除に失敗しました'); return; }
+  G.operators = G.operators.filter(o => o.id !== id);
+  afterOperatorsChanged();
   showFlash('ok', '削除しました');
 }
 
