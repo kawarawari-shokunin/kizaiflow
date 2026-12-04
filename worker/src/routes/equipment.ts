@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppType } from '../types';
+import { loadCp, buildMoveStatements } from '../lib/cp-effects';
 
 export const equipmentRouter = new Hono<AppType>();
 
@@ -266,9 +267,12 @@ equipmentRouter.post('/:id/container-check', async (c) => {
     ON CONFLICT(org_id, event_id, event_item_id, checkpoint_id) DO UPDATE SET
       checked = 1, checked_at = excluded.checked_at, operator = excluded.operator
   `;
-  await db.batch(targets.map(ei =>
-    db.prepare(sql).bind(orgId, event_id, ei.id, checkpoint_id, now, operator || '')
-  ));
+  const cp = await loadCp(db, orgId, event_id, checkpoint_id);
+  const effects = await buildMoveStatements(db, orgId, cp, allIds, operator || '', now);
+  await db.batch([
+    ...targets.map(ei => db.prepare(sql).bind(orgId, event_id, ei.id, checkpoint_id, now, operator || '')),
+    ...effects,
+  ]);
 
   return c.json({ ok: true, checked: targets.length, container: container.name });
 });

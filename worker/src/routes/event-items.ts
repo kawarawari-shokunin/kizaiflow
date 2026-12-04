@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppType } from '../types';
+import { loadCp, buildMoveStatements } from '../lib/cp-effects';
 
 export const eventItemsRouter = new Hono<AppType>();
 
@@ -249,15 +250,32 @@ eventItemsRouter.put('/:eventId/check', async (c) => {
   const orgId = c.get('orgId') as string;
   const eventId = c.req.param('eventId');
   const { event_item_id, checkpoint_id, checked, operator } = await c.req.json<any>();
+  const db = c.env.DB;
+  const now = new Date().toISOString();
 
-  await c.env.DB.prepare(`
+  const upsert = db.prepare(`
     INSERT INTO check_status (org_id, event_id, event_item_id, checkpoint_id, checked, checked_at, operator)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(org_id, event_id, event_item_id, checkpoint_id) DO UPDATE SET
       checked = excluded.checked,
       checked_at = excluded.checked_at,
       operator = excluded.operator
-  `).bind(orgId, eventId, event_item_id, checkpoint_id, checked ? 1 : 0, new Date().toISOString(), operator || '').run();
+  `).bind(orgId, eventId, event_item_id, checkpoint_id, checked ? 1 : 0, now, operator || '');
+
+  // 取消(checked=false)では機材の現在地・状態を戻さない（以降の移動履歴と整合しなくなるため）
+  if (!checked) {
+    await upsert.run();
+    return c.json({ ok: true });
+  }
+
+  const item = await db.prepare(
+    'SELECT item_type, item_id FROM event_items WHERE id = ? AND org_id = ? AND event_id = ?'
+  ).bind(event_item_id, orgId, eventId).first<{ item_type: string; item_id: string | null }>();
+  const cp = item?.item_type === 'equipment' && item.item_id
+    ? await loadCp(db, orgId, eventId, checkpoint_id) : null;
+  const effects = cp && item?.item_id
+    ? await buildMoveStatements(db, orgId, cp, [item.item_id], operator || '', now) : [];
+  await db.batch([upsert, ...effects]);
 
   return c.json({ ok: true });
 });
