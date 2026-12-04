@@ -173,6 +173,34 @@ select {
 .cp-btn.active.arrive { background: #14532d; color: #fff; border-color: var(--ok); }
 .cp-dir { font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(255,255,255,0.1); }
 
+/* 端末の拠点・単発の種別 */
+#devStrip { flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 5px 14px; min-height: 28px;
+            background: var(--bg2); border-bottom: 1px solid var(--border); font-size: 12px; cursor: pointer; }
+#devStrip .ds-home { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#devStrip .ds-home.none { color: var(--muted); font-weight: normal; }
+.ds-type { margin-left: auto; padding: 2px 10px; border-radius: 10px; font-weight: bold; flex-shrink: 0; }
+.ds-type.out  { background: var(--warn-bg); color: var(--warn); }
+.ds-type.in   { background: var(--ok-bg);   color: var(--ok); }
+.ds-type.load { background: rgba(59,130,246,0.2); color: var(--blue); }
+
+/* 業務開始 */
+#startOverlay { display: none; position: fixed; inset: 0; z-index: 300; background: var(--bg); flex-direction: column; }
+#startOverlay.show { display: flex; }
+.start-footer { flex-shrink: 0; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--bg2);
+                display: flex; flex-direction: column; gap: 8px; }
+.start-btn { padding: 18px; border: none; border-radius: 10px; font-size: 17px; font-weight: bold; cursor: pointer; min-height: 60px; }
+.start-go   { background: var(--blue); color: #fff; }
+.start-prev { background: var(--bg3); color: var(--text); border: 1px solid var(--border); }
+.req { color: var(--ng); }
+.invalid { outline: 2px solid var(--ng); outline-offset: 4px; border-radius: 10px; }
+.two-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cp-chip { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 8px;
+           border: 2px solid var(--border); font-weight: bold; }
+.cp-chip button { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.end-work { margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--border); }
+.end-btn { width: 100%; padding: 16px; border: 1px solid #7f1d1d; background: transparent; color: #f87171;
+           border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; min-height: 56px; }
+
 </style>
 </head>
 <body>
@@ -196,6 +224,8 @@ select {
     <span class="sb-val" id="sbCount">0件</span>
   </div>
 </div>
+
+<div id="devStrip" onclick="openSettings('home')"><span>📍</span><span class="ds-home none" id="dsHome">端末の拠点: 未設定</span><span class="ds-type" id="dsType" style="display:none;"></span></div>
 
 <div id="loadStrip" onclick="openSettings('event')">🚚 積載先: <span id="loadStripName"></span>（タップで変更）</div>
 
@@ -272,6 +302,16 @@ select {
   <div class="settings-body" id="settingsBody"></div>
 </div>
 
+<!-- 業務開始 -->
+<div id="startOverlay">
+  <div class="settings-header"><span class="settings-title">業務開始</span></div>
+  <div class="settings-body" id="startBody"></div>
+  <div class="start-footer">
+    <button class="start-btn start-go" onclick="startGo()">開始</button>
+    <button class="start-btn start-prev" id="startPrevBtn" onclick="startFromSaved()" style="display:none;">前回の設定で開始</button>
+  </div>
+</div>
+
 <script>
 const API = '';  // 同一オリジン。開発時は 'http://localhost:8787' など
 
@@ -287,6 +327,10 @@ const G = {
   locations: [],
   vehicleId: '',
   vehicleName: '',
+  homeLocId: '',
+  homeLocName: '',
+  simpleType: '出',
+  started: false,
   _arrNoticed: false,
   scanCount: 0,
   recentScans: [],
@@ -298,12 +342,13 @@ const G = {
 
 // ===== 初期化 =====
 window.onload = async function() {
-  const data = await apiFetch('/api/init');
+  const data = (await apiFetch('/api/init')) || {};
   G.operators = data.operators || [];
   G.events    = data.events    || [];
   G.locations = data.locations || [];
   renderBottomBar();
   setupHidScanner();
+  openStart();
 };
 
 // ===== HIDスキャナ（document-levelキーリスナー） =====
@@ -321,6 +366,7 @@ function setupHidScanner() {
     // ダイアログ表示中はスキャン受け付けない
     if (document.getElementById('unpackDialog').classList.contains('show')) return;
     if (document.getElementById('inopDialog').classList.contains('show')) return;
+    if (document.getElementById('startOverlay').classList.contains('show')) return;
 
     const now = Date.now();
     if (e.key === 'Enter') {
@@ -343,7 +389,7 @@ function setupHidScanner() {
 
 // ===== スキャン処理 =====
 async function handleScan(barcode) {
-  if (!barcode) return;
+  if (!barcode || document.getElementById('startOverlay').classList.contains('show')) return;
 
   const result = await apiFetch(`/api/scan/${encodeURIComponent(barcode)}`);
   if (!result || result.type === 'unknown') {
@@ -384,6 +430,7 @@ async function handleEquipmentScan(eq, container) {
 
   // コンテナスキャン: 中身を一括チェック
   if (eq.category === 'コンテナ') {
+    if (!G.eventId) { await simpleScan(eq); return; }
     if (!G.eventId || !G.cpId) {
       if (G.vehicleId) { await loadOnly(eq); return; }
       showResult('warn', '!', eq.name, 'イベント・CPを選択してください');
@@ -407,6 +454,7 @@ async function handleEquipmentScan(eq, container) {
   }
 
   // 通常機材チェック
+  if (!G.eventId) { await simpleScan(eq); return; }
   if (!G.eventId || !G.cpId) {
     if (G.vehicleId) { await loadOnly(eq); return; }
     showResult('warn', '!', eq.name, 'イベント・CPを選択してください');
@@ -432,6 +480,36 @@ async function handleEquipmentScan(eq, container) {
   addRecent(eq.name, 'ok', G.cpName + (res.loaded?.loaded.length ? ' 🚚' : ''));
   G.scanCount++;
   bumpProgress(1);
+  updateStatusBar();
+}
+
+// 単発モード（イベント未選択）: 種別 出=外部へ貸出 / 納=端末の拠点へ返却 / 積載=積載先の車両へ
+async function simpleScan(eq) {
+  const t = G.simpleType;
+  if (t === '積載') {
+    if (!G.vehicleId) { showResult('warn', '!', eq.name, '積載先を設定してください'); openSettings('event'); return; }
+    await loadOnly(eq);
+    return;
+  }
+  if (t === '納' && !G.homeLocId) {
+    showResult('warn', '!', eq.name, 'この端末の拠点を設定してください（納の戻り先）');
+    openSettings('home');
+    return;
+  }
+  const icon = t === '出' ? '📤' : '📥';
+  const res = await apiFetch('/api/logs/simple', 'POST', {
+    eq_id: eq.id, eq_name: eq.name, operator: G.operator, type: t,
+    ...(t === '納' ? { return_loc: G.homeLocId } : {}),
+  });
+  if (!res) { showResult('ng', '×', eq.name, '通信に失敗しました'); addRecent(eq.name, 'ng', '失敗'); return; }
+  if (res.already) {
+    showResult('warn', icon, eq.name, t === '出' ? 'すでに貸出中です' : 'すでに在庫です');
+    addRecent(eq.name, 'warn', t === '出' ? '貸出中' : '在庫済み');
+    return;
+  }
+  showResult('ok', icon, eq.name, `${t === '出' ? '出' : '納'}（→ ${res.loc_name}）` + (res.moved_from ? ' · 別の場所から移動' : ''));
+  addRecent(eq.name, 'ok', `${icon} ${t}`);
+  G.scanCount++;
   updateStatusBar();
 }
 
@@ -577,6 +655,16 @@ function updateStatusBar() {
   document.getElementById('sbCount').textContent = `${G.scanCount}件`;
   if (!G.cpId) _prog = null;
   renderProgress();
+  renderDevStrip();
+}
+function renderDevStrip() {
+  const h = document.getElementById('dsHome');
+  h.textContent = G.homeLocId ? `端末の拠点: ${G.homeLocName}` : '端末の拠点: 未設定';
+  h.className = 'ds-home' + (G.homeLocId ? '' : ' none');
+  const t = document.getElementById('dsType');
+  t.style.display = G.eventId ? 'none' : '';
+  t.textContent = G.simpleType === '出' ? '📤 出（貸出）' : G.simpleType === '納' ? '📥 納（返却）' : '🚚 積載';
+  t.className = 'ds-type ' + (G.simpleType === '出' ? 'out' : G.simpleType === '納' ? 'in' : 'load');
 }
 
 // ===== ボトムバー =====
@@ -620,10 +708,28 @@ function openSettings(section) {
         <div class="sect-label">積載先（機材車）</div>
         <div class="op-grid" id="vehList"></div>
         <div style="margin-top:8px; font-size:12px; color:var(--muted);">設定中は、発のCPでスキャンした機材をこの車両に積載します（再読み込みで解除）</div>
+      </div>
+      <div id="simpleSection" style="margin-top:16px; ${G.eventId ? 'display:none' : ''}">
+        <div class="sect-label">単発の種別</div>
+        <div class="op-grid" id="simpleTypeRow"></div>
       </div>`;
     if (G.eventId) renderCpList();
     renderVehList();
+    renderSimpleType();
+  } else if (section === 'home') {
+    title.textContent = 'この端末の拠点';
+    body.innerHTML = `
+      <div class="sect-label">納（返却）の戻り先</div>
+      <select onchange="selectHome(this.value)">
+        <option value="">-- 未設定 --</option>
+        ${homeLocList().map(l => `<option value="${esc(l.id)}" ${l.id === G.homeLocId ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}
+      </select>
+      <div style="margin-top:8px; font-size:12px; color:var(--muted);">単発の「納」でスキャンした機材の現在地が、この拠点になります</div>
+      <div class="sect-label">単発の種別</div>
+      <div class="op-grid" id="simpleTypeRow"></div>`;
+    renderSimpleType();
   }
+  body.insertAdjacentHTML('beforeend', '<div class="end-work"><button class="end-btn" onclick="endWork()">業務終了（作業者と積載先を解除）</button></div>');
 
   overlay.classList.add('show');
 }
@@ -651,7 +757,194 @@ function selectVehicle(id) {
   G.vehicleId = id;
   G.vehicleName = vehicleList().find(v => v.id === id)?.name || '';
   G._arrNoticed = false;
-  renderLoadStrip(); renderVehList();
+  if (!id && G.simpleType === '積載') G.simpleType = '出';
+  renderLoadStrip(); renderVehList(); renderSimpleType(); renderDevStrip();
+}
+
+// ===== 端末の拠点・単発の種別 =====
+function homeLocList() { return (G.locations || []).filter(l => !VEHICLE_TYPES.includes(l.type)); }
+function selectHome(id) {
+  G.homeLocId = id;
+  G.homeLocName = homeLocList().find(l => l.id === id)?.name || '';
+  renderDevStrip(); saveStart();
+}
+function renderSimpleType() {
+  const el = document.getElementById('simpleTypeRow');
+  if (!el) return;
+  const btn = (t, label) => `<button class="op-btn ${G.simpleType === t ? 'active' : ''}" onclick="setSimpleType('${t}')">${label}</button>`;
+  el.innerHTML = btn('出', '📤 出（貸出）') + btn('納', '📥 納（返却）') + (G.vehicleId ? btn('積載', '🚚 積載') : '');
+}
+function setSimpleType(t) {
+  G.simpleType = t;
+  renderSimpleType(); renderDevStrip(); saveStart();
+}
+
+// ===== 業務開始（端末の初期設定。前回の設定は localStorage に保存。積載先は保存しない） =====
+const START_KEY = 'kf_start_v1';
+let S = null;
+function loadSavedStart() { try { return JSON.parse(localStorage.getItem(START_KEY) || 'null'); } catch { return null; } }
+function saveStart() {
+  if (!G.started) return;
+  try {
+    localStorage.setItem(START_KEY, JSON.stringify({
+      operator: G.operator, homeLocId: G.homeLocId, mode: G.eventId ? 'event' : 'simple',
+      eventId: G.eventId, cpId: G.cpId, cpName: G.cpName, cpDirection: G.cpDirection,
+      simpleType: G.simpleType === '積載' ? '出' : G.simpleType,
+    }));
+  } catch {}
+}
+function draftFromSaved() {
+  const v = loadSavedStart() || {};
+  const d = { operator: '', homeLocId: '', mode: v.mode === 'simple' ? 'simple' : 'event', eventId: '', cpId: '', cpName: '', cpDirection: '',
+              simpleType: v.simpleType === '納' ? '納' : '出', vehicleId: '', cps: null, invalid: [], hasSaved: !!loadSavedStart() };
+  if (G.operators.some(o => o.name === v.operator)) d.operator = v.operator;
+  if (homeLocList().some(l => l.id === v.homeLocId)) d.homeLocId = v.homeLocId;
+  if (G.events.some(e => e.id === v.eventId && !e.archived_at)) {
+    d.eventId = v.eventId;
+    if (v.cpId) { d.cpId = v.cpId; d.cpName = v.cpName || ''; d.cpDirection = v.cpDirection || ''; }
+  }
+  return d;
+}
+function openStart() {
+  S = draftFromSaved();
+  document.getElementById('startPrevBtn').style.display = S.hasSaved ? '' : 'none';
+  renderStart();
+  document.getElementById('startOverlay').classList.add('show');
+  if (S.mode === 'event' && S.eventId && !S.cpId) startLoadCps();
+}
+function renderStart() {
+  const inv = k => S.invalid.includes(k) ? ' invalid' : '';
+  const ops = G.operators.map((o, i) =>
+    `<button class="op-btn ${o.name === S.operator ? 'active' : ''}" onclick="startPick('op', ${i})">${esc(o.name)}</button>`).join('');
+  const homes = homeLocList().map((l, i) =>
+    `<option value="${i}" ${l.id === S.homeLocId ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
+  const evs = G.events.filter(e => !e.archived_at);
+  let modeHtml = '';
+  if (S.mode === 'event') {
+    let cpHtml = '';
+    if (S.eventId) {
+      if (S.cps) {
+        cpHtml = `<div class="cp-list">${S.cps.map((cp, i) => {
+          const dir = cp.direction === '発' ? 'depart' : 'arrive';
+          return `<button class="cp-btn ${dir}${cp.id === S.cpId ? ' active' : ''}" onclick="startPick('cp', ${i})"><span>${esc(cp.name)}</span><span class="cp-dir">${esc(cp.direction)}</span></button>`;
+        }).join('') || '<div style="color:var(--muted);">CPなし</div>'}</div>`;
+      } else if (S.cpId) {
+        cpHtml = `<div class="cp-chip"><span>${esc(S.cpName)}</span><button onclick="startLoadCps()">変更</button></div>`;
+      } else {
+        cpHtml = '<div style="color:var(--muted);">読み込み中...</div>';
+      }
+    }
+    const veh = vehicleList();
+    modeHtml = `
+      <div class="sect-label">イベント <span class="req">*</span></div>
+      <div class="${inv('event').trim()}">
+        <select onchange="startPick('event', this.value)">
+          <option value="">-- イベントを選択 --</option>
+          ${evs.map(e => `<option value="${esc(e.id)}" ${e.id === S.eventId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="sect-label">チェックポイント <span class="req">*</span></div>
+      <div class="${inv('cp').trim()}">${S.eventId ? cpHtml : '<div style="color:var(--muted);">先にイベントを選んでください</div>'}</div>
+      ${veh.length ? `
+      <div class="sect-label">積載先（任意・発のCPでスキャンした機材を積みます）</div>
+      <div class="op-grid">
+        <button class="op-btn ${S.vehicleId ? '' : 'active'}" onclick="startPick('veh', -1)">なし</button>
+        ${veh.map((v, i) => `<button class="op-btn ${v.id === S.vehicleId ? 'active' : ''}" onclick="startPick('veh', ${i})">🚚 ${esc(v.name)}</button>`).join('')}
+      </div>` : ''}`;
+  } else {
+    modeHtml = `
+      <div class="sect-label">単発の種別</div>
+      <div class="two-grid">
+        <button class="op-btn ${S.simpleType === '出' ? 'active' : ''}" onclick="startPick('type', '出')">📤 出（貸出）</button>
+        <button class="op-btn ${S.simpleType === '納' ? 'active' : ''}" onclick="startPick('type', '納')">📥 納（返却）</button>
+      </div>
+      <div style="margin-top:8px; font-size:12px; color:var(--muted);">出: 現在地が「外部」・貸出中になります / 納: 端末の拠点に戻ります</div>`;
+  }
+  document.getElementById('startBody').innerHTML = `
+    <div class="sect-label">作業者 <span class="req">*</span></div>
+    <div class="op-grid${inv('op')}">${ops || '<div style="color:var(--muted);">作業者が未登録です</div>'}</div>
+    <div class="sect-label">この端末の拠点${S.mode === 'simple' && S.simpleType === '納' ? ' <span class="req">*</span>' : ''}（納の戻り先）</div>
+    <div class="${inv('home').trim()}">
+      <select onchange="startPick('home', this.value)">
+        <option value="">-- 未設定 --</option>${homes}
+      </select>
+    </div>
+    <div class="sect-label">モード</div>
+    <div class="two-grid">
+      <button class="op-btn ${S.mode === 'event' ? 'active' : ''}" onclick="startPick('mode', 'event')">📋 イベント</button>
+      <button class="op-btn ${S.mode === 'simple' ? 'active' : ''}" onclick="startPick('mode', 'simple')">📦 単発</button>
+    </div>
+    ${modeHtml}`;
+}
+async function startLoadCps() {
+  S.cps = null; S.cpId = ''; renderStart();
+  const id = S.eventId;
+  const cps = (await apiFetch(`/api/events/${id}/checkpoints`)) || [];
+  if (S.eventId !== id) return;
+  S.cps = cps; renderStart();
+}
+function startPick(kind, v) {
+  if (kind === 'op') S.operator = G.operators[v].name;
+  else if (kind === 'home') S.homeLocId = v === '' ? '' : homeLocList()[Number(v)].id;
+  else if (kind === 'mode') { S.mode = v; }
+  else if (kind === 'type') S.simpleType = v;
+  else if (kind === 'veh') S.vehicleId = v < 0 ? '' : vehicleList()[v].id;
+  else if (kind === 'event') {
+    S.eventId = v; S.cpId = ''; S.cpName = ''; S.cpDirection = ''; S.cps = null;
+    if (v) startLoadCps();
+  } else if (kind === 'cp') {
+    const cp = S.cps[v]; S.cpId = cp.id; S.cpName = cp.name; S.cpDirection = cp.direction;
+  }
+  if (kind !== 'event' && S.mode === 'event' && S.eventId && !S.cps && !S.cpId) { startLoadCps(); return; }
+  S.invalid = S.invalid.filter(k => !(k === 'op' && S.operator) && !(k === 'event' && S.eventId) && !(k === 'cp' && S.cpId) && !(k === 'home' && S.homeLocId));
+  renderStart();
+}
+async function startFromSaved() {
+  S = draftFromSaved();
+  if (S.mode === 'event' && S.eventId && S.cpId) {
+    const cps = (await apiFetch(`/api/events/${S.eventId}/checkpoints`)) || [];
+    if (!cps.some(c => c.id === S.cpId)) { S.cpId = ''; S.cpName = ''; S.cpDirection = ''; }
+    S.cps = cps;
+  }
+  startGo();
+}
+function startGo() {
+  const bad = [];
+  if (!S.operator) bad.push('op');
+  if (S.mode === 'event') {
+    if (!S.eventId) bad.push('event');
+    else if (!S.cpId) bad.push('cp');
+  } else if (S.simpleType === '納' && !S.homeLocId) bad.push('home');
+  if (bad.length) {
+    S.invalid = bad; renderStart();
+    document.querySelector('#startBody .invalid')?.scrollIntoView({ block: 'center' });
+    return;
+  }
+  G.operator = S.operator;
+  G.homeLocId = S.homeLocId;
+  G.homeLocName = homeLocList().find(l => l.id === S.homeLocId)?.name || '';
+  G.simpleType = S.simpleType;
+  if (S.mode === 'event') {
+    G.eventId = S.eventId; G.eventName = G.events.find(e => e.id === S.eventId)?.name || '';
+    G.cpId = S.cpId; G.cpName = S.cpName; G.cpDirection = S.cpDirection;
+    G.vehicleId = S.vehicleId;
+  } else {
+    G.eventId = ''; G.eventName = ''; G.cpId = ''; G.cpName = ''; G.cpDirection = '';
+    G.vehicleId = '';
+  }
+  G.vehicleName = vehicleList().find(v => v.id === G.vehicleId)?.name || '';
+  G._arrNoticed = false; _prog = null; G.started = true;
+  saveStart();
+  document.getElementById('startOverlay').classList.remove('show');
+  updateStatusBar(); renderBottomBar(); renderLoadStrip();
+  refreshProgress();
+}
+function endWork() {
+  if (!confirm('業務を終了しますか？（作業者と積載先を解除します）')) return;
+  G.operator = ''; G.vehicleId = ''; G.vehicleName = ''; G.started = false;
+  closeSettings();
+  updateStatusBar(); renderBottomBar(); renderLoadStrip();
+  openStart();
 }
 // 発(または方向なし)のCPのときだけ積載する。着CPでは積載せず、最初の1回だけ注意を出す
 function vehicleForCheck() { return G.vehicleId && G.cpDirection !== '着' ? G.vehicleId : ''; }
@@ -669,6 +962,7 @@ function loadText(res) {
 
 function selectOperator(name) {
   G.operator = name;
+  saveStart();
   updateStatusBar();
   renderBottomBar();
   closeSettings();
@@ -677,9 +971,12 @@ async function selectEvent(eventId) {
   G.eventId   = eventId;
   G.eventName = G.events.find(e => e.id === eventId)?.name || '';
   G.cpId = ''; G.cpName = ''; G.cpDirection = ''; G._arrNoticed = false;
+  saveStart();
   updateStatusBar();
   renderBottomBar();
   document.getElementById('cpSection').style.display = eventId ? '' : 'none';
+  const ss = document.getElementById('simpleSection');
+  if (ss) ss.style.display = eventId ? 'none' : '';
   if (eventId) renderCpList();
 }
 async function renderCpList() {
@@ -698,6 +995,7 @@ async function renderCpList() {
 function selectCp(id, name, direction) {
   G.cpId = id; G.cpName = name; G.cpDirection = direction; G._arrNoticed = false;
   _prog = null;
+  saveStart();
   updateStatusBar();
   renderBottomBar();
   closeSettings();
