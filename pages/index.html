@@ -240,6 +240,30 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 .ops-badge.warn { background:var(--warn-bg); color:var(--warn); border-color:var(--warn); }
 .ops-badge.ng { background:var(--ng-bg); color:var(--ng); border-color:var(--ng); }
 .ops-badge.active { outline:2px solid var(--blue); }
+.ext-sec-hd { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; }
+.ext-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px; margin-bottom:16px; }
+.ext-card { background:var(--bg3); border:1px solid var(--border); border-radius:10px; padding:12px 14px; cursor:pointer; min-width:0; }
+.ext-card:hover, .ext-card:active { border-color:var(--blue); }
+.ext-hd { display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:bold; margin-bottom:8px; }
+.ext-hd .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ext-hd .chev { color:var(--muted); }
+.ext-chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+.ext-chip { font-size:12px; padding:3px 8px; border-radius:10px; background:var(--bg2); border:1px solid var(--border); }
+.ext-chip.warn { background:var(--warn-bg); color:var(--warn); border-color:var(--warn); }
+.ext-chip.ng { background:var(--ng-bg); color:var(--ng); border-color:var(--ng); }
+.ext-flow { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; margin-bottom:8px; }
+.ext-flow-i { display:flex; align-items:center; gap:6px; }
+.ext-sub { color:var(--muted); font-size:12px; }
+.ext-dir { display:inline-block; min-width:22px; text-align:center; font-size:12px; font-weight:bold; padding:1px 6px; border-radius:6px; }
+.ext-dir.out { background:rgba(248,113,113,.18); color:#f87171; }
+.ext-dir.in { background:rgba(74,222,128,.18); color:#4ade80; }
+.ext-next { font-size:12px; color:var(--muted); }
+.ext-next .prog-wrap { margin:4px 0 0; height:6px; }
+.ext-pill { display:inline-block; font-size:11px; padding:2px 8px; border-radius:10px; }
+.ext-pill.ok { background:var(--ok-bg); color:var(--ok); }
+.ext-pill.warn { background:var(--warn-bg); color:var(--warn); }
+.ext-dtitle { font-size:20px; font-weight:bold; margin-bottom:8px; overflow-wrap:anywhere; }
+.ext-empty { color:var(--muted); padding:16px 0 24px; font-size:13px; }
 .ops-row { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--border); font-size:13px; }
 .ops-row small { color:var(--muted); }
 .ops-cp { display:flex; align-items:center; gap:8px; margin:5px 0; font-size:12px; }
@@ -332,11 +356,37 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 
     <!-- ===== 拠点在庫タブ ===== -->
     <div id="tab-location" class="tab-pane">
-      <div style="padding:12px 16px; flex-shrink:0; border-bottom:1px solid var(--border);">
+      <div id="locSearchBar" style="padding:12px 16px; flex-shrink:0; border-bottom:1px solid var(--border);">
         <input type="search" id="locSearch" placeholder="機材名・IDで絞り込み..." oninput="renderLocations()">
       </div>
       <div class="tab-scroll" id="locationView">
-        <div style="color:var(--muted); padding:40px; text-align:center;">読み込み中...</div>
+        <div id="locMain">
+          <div class="ext-sec-hd">
+            <div class="card-title" style="margin:0;">外部拠点の状況</div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="extUpdated" style="font-size:12px; color:var(--muted);">未取得</span>
+              <button class="crud-add-btn" onclick="loadExt()">↻ 更新</button>
+            </div>
+          </div>
+          <div id="extList"></div>
+          <div class="card-title">拠点別の在庫</div>
+          <div id="locStockView"><div style="color:var(--muted); padding:40px; text-align:center;">読み込み中...</div></div>
+        </div>
+        <div id="extDetail" style="display:none;">
+          <div class="ext-sec-hd">
+            <button class="crud-add-btn" onclick="closeExt()">← 一覧へ</button>
+            <button class="crud-add-btn" onclick="loadExtDetail()">↻ 更新</button>
+          </div>
+          <div id="extDTitle" class="ext-dtitle"></div>
+          <div id="extDSummary" class="ext-chips"></div>
+          <div class="card">
+            <div class="card-title">現在ここにある機材 <span id="extEqCount"></span></div>
+            <input type="search" id="extEqSearch" placeholder="機材名・IDで絞り込み..." oninput="renderExtEq()" style="margin-bottom:8px;">
+            <div id="extEqList"></div>
+          </div>
+          <div class="card"><div class="card-title">予定のチェックポイント</div><div id="extSchedule"></div></div>
+          <div class="card"><div class="card-title">最近の動き</div><div id="extMoves"></div></div>
+        </div>
       </div>
     </div>
 
@@ -691,6 +741,13 @@ function showTab(name) {
     clearInterval(_opsTimer);
     _opsTimer = null;
   }
+  if (name === 'location') {
+    loadExt();
+    if (!_extTimer) _extTimer = setInterval(() => { if (!document.hidden) loadExt(); }, 60000);
+  } else if (_extTimer) {
+    clearInterval(_extTimer);
+    _extTimer = null;
+  }
   if (name === 'event' && _vmap) setTimeout(() => _vmap.invalidateSize(), 0);
 }
 
@@ -874,8 +931,142 @@ function renderLocations() {
       </div>
     </div>`
   ).join('') || '<div style="color:var(--muted); padding:40px; text-align:center;">機材なし</div>';
-  const el = document.getElementById('locationView');
+  const el = document.getElementById('locStockView');
   if (el) el.innerHTML = html;
+}
+
+// ===== 外部拠点の状況 =====
+let _extTimer = null, _extData = null, _extFailed = false, _extDetailId = '', _extDetail = null;
+const _extOpen = new Set();
+
+function fmtCpDate(d) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}:\d{2}))?/.exec(d || '');
+  return m ? `${+m[2]}/${+m[3]}${m[4] ? ' ' + m[4] : ''}` : (d || '');
+}
+function extDir(d) { return `<span class="ext-dir ${d === '発' ? 'out' : 'in'}">${esc(d || '・')}</span>`; }
+
+async function loadExt() {
+  const [data, eqs] = await Promise.all([apiFetch('/api/locations/overview'), apiFetch('/api/equipment')]);
+  if (Array.isArray(eqs)) { G.equipment = eqs; renderLocations(); }
+  _extData = data; _extFailed = !data;
+  document.getElementById('extUpdated').textContent = data ? '更新: ' + new Date().toLocaleTimeString('ja-JP') : '取得に失敗しました';
+  renderExt();
+  if (_extDetailId) await loadExtDetail(true);
+}
+
+function renderExt() {
+  const el = document.getElementById('extList');
+  if (!_extData) { el.innerHTML = `<div class="ext-empty">${_extFailed ? '取得に失敗しました。「更新」を押してください' : '読み込み中...'}</div>`; return; }
+  if (!_extData.length) { el.innerHTML = '<div class="ext-empty">外部拠点なし。イベントのCP追加から登録できます</div>'; return; }
+  const flow = (label, o) => `<div class="ext-flow-i">${extDir(label)}<span>待ち <b>${o.waiting}</b></span><span class="ext-sub">済 ${o.done}</span></div>`;
+  el.innerHTML = '<div class="ext-grid">' + _extData.map(l => {
+    const h = l.here, n = l.nextCp;
+    const chips = `<span class="ext-chip">📦 ここに ${h.total}件</span>`
+      + (h.inTransit ? `<span class="ext-chip warn">🚚 移動中 ${h.inTransit}</span>` : '')
+      + (h.inop ? `<span class="ext-chip ng">⚠ 故障 ${h.inop}</span>` : '');
+    const pct = n && n.total ? Math.round(n.done / n.total * 100) : 0;
+    const next = n
+      ? `<div class="ext-next">次: ${esc(fmtCpDate(n.date))} ${extDir(n.direction)} ${esc(n.name)}（${esc(n.event_name)}） ${n.done}/${n.total}
+           <div class="prog-wrap"><div class="prog-fill" style="width:${pct}%; background:var(--blue);"></div></div></div>`
+      : '<div class="ext-next">予定のチェックポイントなし</div>';
+    return `<div class="ext-card" role="button" tabindex="0" onclick="openExt('${esc(l.id)}')" onkeydown="if(event.key==='Enter')openExt('${esc(l.id)}')">
+      <div class="ext-hd"><span class="nm">📍 ${esc(l.name)}</span><span class="chev">›</span></div>
+      <div class="ext-chips">${chips}</div>
+      <div class="ext-flow">${flow('着', l.incoming)}${flow('発', l.outgoing)}</div>
+      ${next}
+    </div>`;
+  }).join('') + '</div>';
+}
+
+function showExtPanel(detail) {
+  document.getElementById('locMain').style.display = detail ? 'none' : '';
+  document.getElementById('extDetail').style.display = detail ? '' : 'none';
+  document.getElementById('locSearchBar').style.display = detail ? 'none' : '';
+  document.getElementById('locationView').scrollTop = 0;
+}
+async function openExt(id) {
+  _extDetailId = id; _extDetail = null;
+  document.getElementById('extEqSearch').value = '';
+  showExtPanel(true);
+  renderExtDetail();
+  await loadExtDetail();
+}
+function closeExt() { _extDetailId = ''; _extDetail = null; showExtPanel(false); }
+function extToggle(key, open) { open ? _extOpen.add(key) : _extOpen.delete(key); }
+
+async function loadExtDetail(silent) {
+  const id = _extDetailId;
+  if (!id) return;
+  const d = await apiFetch(`/api/locations/${encodeURIComponent(id)}/detail`);
+  if (id !== _extDetailId) return;
+  if (d) _extDetail = d; else if (!silent) _extDetail = { error: true };
+  renderExtDetail();
+}
+
+function renderExtDetail() {
+  const d = _extDetail, muted = t => `<div class="ext-empty">${t}</div>`;
+  const ov = (_extData || []).find(l => l.id === _extDetailId);
+  document.getElementById('extDTitle').textContent = d && d.location ? '📍 ' + d.location.name : (ov ? '📍 ' + ov.name : '');
+  if (!d) {
+    document.getElementById('extDSummary').innerHTML = '';
+    ['extSchedule', 'extMoves'].forEach(id => { document.getElementById(id).innerHTML = muted('読み込み中...'); });
+    renderExtEq();
+    return;
+  }
+  if (d.error) {
+    ['extSchedule', 'extMoves'].forEach(id => { document.getElementById(id).innerHTML = muted('取得に失敗しました。「更新」を押してください'); });
+    renderExtEq();
+    return;
+  }
+  const eq = d.equipment;
+  const inStock = eq.filter(e => e.status === '在庫').length;
+  const transit = eq.filter(e => e.status === '移動中').length;
+  const inop = eq.filter(e => e.inop).length;
+  document.getElementById('extDSummary').innerHTML = `<span class="ext-chip">📦 ${eq.length}件</span><span class="ext-chip">在庫 ${inStock}</span>`
+    + (transit ? `<span class="ext-chip warn">🚚 移動中 ${transit}</span>` : '') + (inop ? `<span class="ext-chip ng">⚠ 故障 ${inop}</span>` : '');
+  renderExtEq();
+
+  document.getElementById('extSchedule').innerHTML = d.schedule.map(s => {
+    const pct = s.total ? Math.round(s.done / s.total * 100) : 0;
+    const col = s.direction === '発' ? '#f87171' : '#4ade80';
+    const key = s.event_id + '|' + s.cp_id, rest = s.total - s.done;
+    const pend = rest > 0
+      ? `<details ${_extOpen.has(key) ? 'open' : ''} ontoggle="extToggle('${esc(key)}', this.open)" style="margin-top:6px;">
+          <summary style="cursor:pointer; font-size:13px; color:var(--warn);">未チェック ${rest}件を見る</summary>
+          ${s.pending.map(p => `<div class="ops-row"><span>${esc(p.name)}</span><small>${esc(p.item_id)}</small></div>`).join('')}
+          ${rest > s.pending.length ? `<div style="font-size:12px; color:var(--muted); padding:6px 0;">ほか${rest - s.pending.length}件</div>` : ''}
+        </details>`
+      : (s.total ? '<div class="prog-text" style="color:var(--ok); margin-top:4px;">✓ 全件チェック済み</div>' : '');
+    return `<div style="padding:10px 0; border-bottom:1px solid var(--border);">
+      <div style="display:flex; justify-content:space-between; gap:8px;">
+        <div>${extDir(s.direction)} <b>${esc(s.cp_name)}</b><br><small style="color:var(--muted);">${esc(s.event_name)} · ${esc(fmtCpDate(s.date))}${s.schedule_label ? ' · ' + esc(s.schedule_label) : ''}</small></div>
+        <div style="font-size:13px; font-weight:bold; white-space:nowrap;">${s.total ? s.done + '/' + s.total : '—'}</div>
+      </div>
+      ${s.total ? `<div class="prog-wrap"><div class="prog-fill" style="width:${pct}%; background:${col};"></div></div>` : ''}
+      ${pend}
+    </div>`;
+  }).join('') || muted('この拠点を使う進行中のチェックポイントはありません');
+
+  document.getElementById('extMoves').innerHTML = d.movements.map(m =>
+    `<div class="ops-row">
+      <div><b>${esc(m.eq_name || m.eq_id)}</b><br><small>${esc(m.eq_id || '')}${m.operator ? ' · ' + esc(m.operator) : ''}</small></div>
+      <div style="text-align:right; white-space:nowrap;">${extDir(m.action === '出発' ? '発' : m.action === '到着' ? '着' : '')} ${esc(m.action || '')}<br><small>${ago(m.ts)}</small></div>
+    </div>`
+  ).join('') || muted('動きの記録なし');
+}
+
+function renderExtEq() {
+  const d = _extDetail, el = document.getElementById('extEqList'), cnt = document.getElementById('extEqCount');
+  if (!d || d.error) { el.innerHTML = ''; cnt.textContent = ''; return; }
+  const q = document.getElementById('extEqSearch').value.trim().toLowerCase();
+  const list = d.equipment.filter(e => !q || (e.name || '').toLowerCase().includes(q) || (e.id || '').toLowerCase().includes(q));
+  cnt.textContent = q ? `（${list.length}/${d.equipment.length}件）` : `（${d.equipment.length}件）`;
+  el.innerHTML = list.map(e =>
+    `<div class="ops-row">
+      <div><b>${esc(e.name)}</b><br><small>${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}${e.parent_id ? ' · 📦 ' + esc(e.parent_id) : ''}</small></div>
+      <div style="text-align:right; white-space:nowrap;">${e.inop ? '<span class="ext-pill badge-inop">⚠ 故障</span> ' : ''}<span class="ext-pill ${e.status === '移動中' ? 'warn' : 'ok'}">${esc(e.status || '不明')}</span></div>
+    </div>`
+  ).join('') || '<div class="ext-empty">機材なし</div>';
 }
 
 // ===== 運用 =====
