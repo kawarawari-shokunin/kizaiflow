@@ -47,35 +47,46 @@ eventItemsRouter.post('/:eventId/items', async (c) => {
   return c.json({ id });
 });
 
-// スニペットから一括追加
+// スニペットから一括追加（既に入っている項目・削除済みの項目は追加しない）
 eventItemsRouter.post('/:eventId/items/from-snippet', async (c) => {
   const orgId = c.get('orgId') as string;
   const eventId = c.req.param('eventId');
   const { snippet_id } = await c.req.json<{ snippet_id: string }>();
   const db = c.env.DB;
 
-  const lines = await db.prepare(
-    'SELECT * FROM item_snippet_lines WHERE snippet_id = ? AND org_id = ?'
-  ).bind(snippet_id, orgId).all<any>();
+  const [snip, lines, present, eqs, csms, nums] = await db.batch([
+    db.prepare('SELECT id FROM item_snippets WHERE id = ? AND org_id = ?').bind(snippet_id, orgId),
+    db.prepare('SELECT item_type, item_id, quantity FROM item_snippet_items WHERE snippet_id = ? AND org_id = ? ORDER BY id').bind(snippet_id, orgId),
+    db.prepare('SELECT item_type, item_id FROM event_items WHERE org_id = ? AND event_id = ?').bind(orgId, eventId),
+    db.prepare('SELECT id FROM equipment WHERE org_id = ? AND archived_at IS NULL').bind(orgId),
+    db.prepare('SELECT id FROM consumables WHERE org_id = ? AND archived_at IS NULL').bind(orgId),
+    db.prepare(`SELECT id FROM event_items WHERE org_id = ? AND id LIKE 'EI-%'`).bind(orgId),
+  ]);
+  if (!snip.results.length) return c.json({ error: 'snippet not found' }, 404);
 
-  const rows = await db.prepare(
-    `SELECT id FROM event_items WHERE org_id = ? AND id LIKE 'EI-%'`
-  ).bind(orgId).all<{ id: string }>();
-  let max = rows.results.reduce((m, r) => {
+  const have = new Set((present.results as any[]).map(r => `${r.item_type}|${r.item_id}`));
+  const live = {
+    equipment: new Set((eqs.results as any[]).map(r => r.id)),
+    consumable: new Set((csms.results as any[]).map(r => r.id)),
+  } as Record<string, Set<string>>;
+  let max = (nums.results as any[]).reduce((m, r) => {
     const n = parseInt(r.id.split('-')[1], 10);
     return !isNaN(n) && n > m ? n : m;
   }, 0);
 
-  for (const line of lines.results) {
-    max++;
-    const id = `EI-${String(max).padStart(4, '0')}`;
-    await db.prepare(`
-      INSERT OR IGNORE INTO event_items (id, org_id, event_id, item_type, item_id, quantity)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).bind(id, orgId, eventId, line.item_type, line.item_id, line.quantity).run();
+  const stmts: D1PreparedStatement[] = [];
+  for (const line of lines.results as any[]) {
+    const key = `${line.item_type}|${line.item_id}`;
+    if (have.has(key) || !live[line.item_type]?.has(line.item_id)) continue;
+    have.add(key);
+    const id = `EI-${String(++max).padStart(4, '0')}`;
+    stmts.push(db.prepare(
+      'INSERT INTO event_items (id, org_id, event_id, item_type, item_id, quantity) VALUES (?, ?, ?, ?, ?, ?)'
+    ).bind(id, orgId, eventId, line.item_type, line.item_id, line.quantity || 1));
   }
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
 
-  return c.json({ ok: true, added: lines.results.length });
+  return c.json({ ok: true, added: stmts.length, skipped: lines.results.length - stmts.length });
 });
 
 // 過去イベントからコピー

@@ -6,7 +6,7 @@ export const locationsRouter = new Hono<AppType>();
 locationsRouter.get('/', async (c) => {
   const orgId = c.get('orgId') as string;
   const rows = await c.env.DB.prepare(
-    'SELECT * FROM locations WHERE org_id = ? ORDER BY name'
+    'SELECT * FROM locations WHERE org_id = ? AND archived_at IS NULL ORDER BY name'
   ).bind(orgId).all();
   return c.json(rows.results);
 });
@@ -307,7 +307,7 @@ locationsRouter.delete('/:id', async (c) => {
   const orgId = c.get('orgId') as string;
   const id = c.req.param('id');
   await c.env.DB.prepare(
-    'DELETE FROM locations WHERE id = ? AND org_id = ?'
-  ).bind(id, orgId).run();
+    'UPDATE locations SET archived_at = ? WHERE id = ? AND org_id = ?'
+  ).bind(new Date().toISOString(), id, orgId).run();
   return c.json({ ok: true });
 });

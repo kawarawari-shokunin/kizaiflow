@@ -54,3 +54,89 @@ logsRouter.post('/simple', async (c) => {
 
   return c.json({ id });
 });
+
+// ===== 検索（期間・機材・アクション・作業者で絞り込み、件数つき）=====
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const likeOf = (q: string) => `%${q.replace(/[\\%_]/g, m => '\\' + m)}%`;
+
+// 日付(JST)の範囲を ISO(UTC) に。to はその日の終わり（翌日0時JST未満）
+function jstRange(from: string, to: string): [string | null, string | null] | null {
+  if ((from && !DATE_RE.test(from)) || (to && !DATE_RE.test(to))) return null;
+  const start = from ? new Date(`${from}T00:00:00+09:00`).toISOString() : null;
+  const end = to ? new Date(new Date(`${to}T00:00:00+09:00`).getTime() + 86400000).toISOString() : null;
+  return [start, end];
+}
+
+function paging(c: any) {
+  const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '50', 10) || 50, 1), 5000);
+  const offset = Math.max(parseInt(c.req.query('offset') || '0', 10) || 0, 0);
+  return { limit, offset };
+}
+
+logsRouter.get('/search', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const range = jstRange(c.req.query('from') || '', c.req.query('to') || '');
+  if (!range) return c.json({ error: 'invalid date' }, 400);
+  const { limit, offset } = paging(c);
+  const q = (c.req.query('q') || '').trim();
+  const action = c.req.query('action') || '';
+  const operator = (c.req.query('operator') || '').trim();
+  const nameExpr = "COALESCE(NULLIF(m.eq_name, ''), e.name, '')";
+
+  const where = ['m.org_id = ?'];
+  const args: any[] = [orgId];
+  if (c.req.query('archived') !== '1') where.push('m.archived = 0');
+  if (range[0]) { where.push('m.ts >= ?'); args.push(range[0]); }
+  if (range[1]) { where.push('m.ts < ?'); args.push(range[1]); }
+  if (q) { where.push(`(m.eq_id LIKE ? ESCAPE '\\' OR ${nameExpr} LIKE ? ESCAPE '\\')`); args.push(likeOf(q), likeOf(q)); }
+  if (action) { where.push('m.action = ?'); args.push(action); }
+  if (operator) { where.push(`m.operator LIKE ? ESCAPE '\\'`); args.push(likeOf(operator)); }
+
+  const from = 'FROM movement_log m LEFT JOIN equipment e ON e.id = m.eq_id AND e.org_id = m.org_id';
+  const db = c.env.DB;
+  const [rows, count, actions] = await db.batch([
+    db.prepare(`SELECT m.id, m.ts, m.eq_id, ${nameExpr} AS eq_name, m.action, m.loc, m.cp_id, m.operator, m.note, m.archived
+                ${from} WHERE ${where.join(' AND ')} ORDER BY m.ts DESC, m.id DESC LIMIT ? OFFSET ?`).bind(...args, limit, offset),
+    db.prepare(`SELECT COUNT(*) AS n ${from} WHERE ${where.join(' AND ')}`).bind(...args),
+    db.prepare(`SELECT DISTINCT action FROM movement_log WHERE org_id = ? AND action IS NOT NULL AND action != '' ORDER BY action`).bind(orgId),
+  ]);
+  return c.json({
+    rows: rows.results,
+    total: (count.results[0] as any)?.n ?? 0,
+    actions: (actions.results as any[]).map(r => r.action),
+  });
+});
+
+logsRouter.get('/simple/search', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const range = jstRange(c.req.query('from') || '', c.req.query('to') || '');
+  if (!range) return c.json({ error: 'invalid date' }, 400);
+  const { limit, offset } = paging(c);
+  const q = (c.req.query('q') || '').trim();
+  const action = c.req.query('action') || '';
+  const operator = (c.req.query('operator') || '').trim();
+  const nameExpr = "COALESCE(NULLIF(s.eq_name, ''), e.name, '')";
+
+  const where = ['s.org_id = ?'];
+  const args: any[] = [orgId];
+  if (c.req.query('archived') !== '1') where.push('s.archived = 0');
+  if (range[0]) { where.push('s.ts >= ?'); args.push(range[0]); }
+  if (range[1]) { where.push('s.ts < ?'); args.push(range[1]); }
+  if (q) { where.push(`(s.eq_id LIKE ? ESCAPE '\\' OR ${nameExpr} LIKE ? ESCAPE '\\')`); args.push(likeOf(q), likeOf(q)); }
+  if (action) { where.push('s.type = ?'); args.push(action); }
+  if (operator) { where.push(`s.operator LIKE ? ESCAPE '\\'`); args.push(likeOf(operator)); }
+
+  const from = 'FROM simple_log s LEFT JOIN equipment e ON e.id = s.eq_id AND e.org_id = s.org_id';
+  const db = c.env.DB;
+  const [rows, count, actions] = await db.batch([
+    db.prepare(`SELECT s.id, s.ts, s.eq_id, ${nameExpr} AS eq_name, s.type AS action, s.operator, s.note, s.archived
+                ${from} WHERE ${where.join(' AND ')} ORDER BY s.ts DESC, s.id DESC LIMIT ? OFFSET ?`).bind(...args, limit, offset),
+    db.prepare(`SELECT COUNT(*) AS n ${from} WHERE ${where.join(' AND ')}`).bind(...args),
+    db.prepare(`SELECT DISTINCT type FROM simple_log WHERE org_id = ? AND type IS NOT NULL AND type != '' ORDER BY type`).bind(orgId),
+  ]);
+  return c.json({
+    rows: rows.results,
+    total: (count.results[0] as any)?.n ?? 0,
+    actions: (actions.results as any[]).map(r => r.type),
+  });
+});

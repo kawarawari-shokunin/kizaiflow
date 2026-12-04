@@ -8,6 +8,7 @@ import { eventItemsRouter } from './routes/event-items';
 import { consumablesRouter } from './routes/consumables';
 import { snippetsRouter } from './routes/snippets';
 import { logsRouter } from './routes/logs';
+import { archiveRouter } from './routes/archive';
 import { adminRouter } from './routes/admin';
 import { vehiclesRouter } from './routes/vehicles';
 import { operatorsRouter } from './routes/operators';
@@ -49,6 +50,7 @@ app.route('/api/vehicles',    vehiclesRouter);
 app.route('/api/operators',   operatorsRouter);
 app.route('/api/signage',     signageRouter);
 app.route('/api/org',         orgRouter);
+app.route('/api/archive',     archiveRouter);
 app.route('/admin',          adminRouter);
 
 // ===== 初期データ一括取得 =====

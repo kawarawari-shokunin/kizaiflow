@@ -113,6 +113,19 @@ CREATE TABLE IF NOT EXISTS item_snippet_lines (
 );
 CREATE INDEX IF NOT EXISTS idx_snippet_lines ON item_snippet_lines(org_id, snippet_id);
 
+-- ===== スニペット明細（個体指定） =====
+-- item_snippet_lines には item_id 列が無く個体を持てないため、機材/消耗品を直接指す明細はこちらに持つ
+CREATE TABLE IF NOT EXISTS item_snippet_items (
+  id         TEXT NOT NULL,
+  org_id     TEXT NOT NULL,
+  snippet_id TEXT NOT NULL,
+  item_type  TEXT NOT NULL,  -- equipment / consumable
+  item_id    TEXT NOT NULL,
+  quantity   INTEGER DEFAULT 1,
+  PRIMARY KEY (id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_snippet_items ON item_snippet_items(org_id, snippet_id);
+
 -- ===== チェックポイントテンプレート =====
 -- steps: JSON配列 [{name, direction, loc_role}]
 -- loc_role: "A"=出発側拠点, "B"=会場側拠点
