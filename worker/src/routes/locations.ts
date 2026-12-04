@@ -96,7 +96,7 @@ locationsRouter.get('/overview', async (c) => {
   if (locRes.length === 0) return c.json([]);
 
   const locIds = new Set(locRes.map(l => l.id));
-  const [stock, cps] = await Promise.all([
+  const [stock, cps, recentRes] = await Promise.all([
     db.prepare(`
       SELECT current_loc, COUNT(*) AS total,
              SUM(CASE WHEN status = '在庫' THEN 1 ELSE 0 END) AS in_stock,
@@ -106,8 +106,21 @@ locationsRouter.get('/overview', async (c) => {
       GROUP BY current_loc
     `).bind(orgId).all<{ current_loc: string; total: number; in_stock: number; in_transit: number; inop: number }>(),
     loadCpProgress(db, orgId, locIds, eventId),
+    // 拠点ごとの直近3件（出納ログの loc は拠点名または拠点ID）
+    db.prepare(`
+      SELECT ts, eq_id, eq_name, action, loc, operator FROM (
+        SELECT ts, eq_id, eq_name, action, loc, operator,
+               ROW_NUMBER() OVER (PARTITION BY loc ORDER BY ts DESC) AS rn
+        FROM movement_log WHERE org_id = ? AND archived = 0 AND loc IS NOT NULL AND loc != ''
+      ) WHERE rn <= 3
+    `).bind(orgId).all<{ ts: string; eq_id: string; eq_name: string; action: string; loc: string; operator: string }>(),
   ]);
   const stockMap = new Map(stock.results.map(r => [r.current_loc, r]));
+  const recentByLoc = new Map<string, typeof recentRes.results>();
+  for (const l of locRes) {
+    const rows = recentRes.results.filter(m => m.loc === l.id || m.loc === l.name);
+    recentByLoc.set(l.id, rows.sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 3));
+  }
 
   const out = locRes.map(l => {
     const st = stockMap.get(l.id);
@@ -125,6 +138,7 @@ locationsRouter.get('/overview', async (c) => {
         direction: next.direction, date: next.date, done: next.done, total: next.total,
       } : null,
       events,
+      recent: (recentByLoc.get(l.id) ?? []).map(m => ({ ts: m.ts, eq_id: m.eq_id, eq_name: m.eq_name, action: m.action, operator: m.operator })),
     };
   });
   return c.json(eventId ? out.filter(l => l.events.length > 0) : out);

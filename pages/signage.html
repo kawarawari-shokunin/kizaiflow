@@ -47,7 +47,7 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
 .card .nm { font-size: 20px; font-weight: bold; }
 .card .ds { font-size: 13px; color: var(--muted); margin-top: 6px; }
 
-#hqView, #locView { display: none; flex: 1; min-height: 0; padding: 16px 24px; gap: 16px; }
+#hqView, #locView, #extView { display: none; flex: 1; min-height: 0; padding: 16px 24px; gap: 16px; }
 #hqView.show { display: grid; grid-template-columns: 1fr 1.2fr; grid-template-rows: auto minmax(0, 1.6fr) minmax(0, 1fr); }
 #locView.show { display: grid; grid-template-columns: 1fr 340px; }
 .panel { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
@@ -124,15 +124,32 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
 .veh-pin.stale .veh-dot { border-color: #6b7280; filter: grayscale(1); opacity: .8; }
 .veh-pin.stale .veh-label { color: #9ca3af; }
 
+#extView.show { display: block; overflow-y: auto; }
+#extCols { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; align-content: start; }
+.ext-col { min-height: 0; }
+.ext-name { font-size: 20px; font-weight: bold; color: var(--text); }
+.ext-flowrow { display: flex; gap: 12px; margin: 14px 0; }
+.ext-flowbox { flex: 1; background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.ext-flowbox .t { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.ext-flowbox .n { font-size: 26px; font-weight: bold; line-height: 1.1; }
+.ext-flowbox .n small { font-size: 13px; color: var(--muted); font-weight: normal; margin-left: 6px; }
+.ext-sec { font-size: 12px; font-weight: bold; letter-spacing: 1px; color: var(--muted); margin: 14px 0 6px; text-transform: uppercase; }
+.ext-next { background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.ext-next .nm { font-size: 15px; font-weight: bold; margin-bottom: 6px; }
+.ext-next .ev { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.pend { font-size: 12px; color: var(--warn); margin-top: 4px; }
+
 @media (max-width: 900px) {
   html, body { height: auto; }
   body { overflow: visible; min-height: 100%; }
-  #hqView.show, #locView.show { flex: none; }
+  #hqView.show, #locView.show, #extView.show { flex: none; }
   .panel { flex-shrink: 0; }
   .hdr { height: auto; padding: 10px 14px; flex-wrap: wrap; }
   .hdr-meta { flex-wrap: wrap; gap: 10px 16px; }
   .hdr-clock { font-size: 22px; }
   #hqView.show, #locView.show { display: flex; flex-direction: column; padding: 12px; }
+  #extView.show { padding: 12px; overflow: visible; }
+  #extCols { grid-template-columns: 1fr; }
   .panel { max-height: none; } .panel-body { overflow: visible; }
   .stat-grid { grid-template-columns: repeat(2, 1fr); }
   .cp-label { width: 120px; }
@@ -159,6 +176,7 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
   <div class="mode-title">表示モードを選択</div>
   <div class="cards">
     <div class="card" data-view="hq"><div class="ic">🏢</div><div class="nm">HQ ダッシュボード</div><div class="ds">全体進捗・車両・在庫概況</div></div>
+    <div class="card" data-view="ext"><div class="ic">🎪</div><div class="nm">外部拠点</div><div class="ds">会場・控え室・ホテルの状況を並べて表示</div></div>
     <div class="card" data-view="loc"><div class="ic">📍</div><div class="nm">拠点サイネージ</div><div class="ds">在庫一覧・チェックポイント予定</div></div>
   </div>
 </div>
@@ -200,6 +218,10 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
   </div>
 </div>
 
+<div id="extView">
+  <div id="extCols"><div class="empty">読み込み中...</div></div>
+</div>
+
 <div id="locView">
   <div class="panel">
     <div class="panel-hdr"><span class="p-title">在庫機材</span><span class="p-count" id="locEqCount">-</span></div>
@@ -214,6 +236,10 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
       <div class="panel-hdr"><span class="p-title">チェックポイント予定</span></div>
       <div class="panel-body" id="locSchedule"><div class="empty">なし</div></div>
     </div>
+    <div class="panel" style="flex:1;">
+      <div class="panel-hdr"><span class="p-title">最近の動き</span></div>
+      <div class="panel-body" id="locMoves"><div class="empty">なし</div></div>
+    </div>
   </div>
 </div>
 
@@ -222,7 +248,7 @@ const REFRESH_MS = 30000;
 const VEHICLE_TYPES = ['vehicle', 'cart', '機材車', '台車'];
 const STALE_MS = 30 * 60 * 1000;
 const DEFAULT_CENTER = [38.26, 140.87];
-const G = { view: '', locId: '', eventId: '', init: null, signage: null, gps: [], timer: null,
+const G = { view: '', locId: '', locIds: [], eventId: '', ext: null, detail: null, init: null, signage: null, gps: [], timer: null,
             map: null, markers: new Map(), fitted: false };
 
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -261,7 +287,8 @@ const dirBadge = d => d ? `<span class="dir ${d === '発' ? 'dir-depart' : 'dir-
 
 function setUrl() {
   const q = new URLSearchParams();
-  if (G.view) q.set('view', G.view);
+  if (G.view === 'ext' && G.locIds.length) q.set('loc', G.locIds.join(','));
+  else if (G.view) q.set('view', G.view);
   if (G.view === 'loc' && G.locId) q.set('loc', G.locId);
   if (G.eventId) q.set('event', G.eventId);
   const s = q.toString();
@@ -270,13 +297,21 @@ function setUrl() {
 
 async function loadAll() {
   try {
-    const wantsGps = G.view === 'hq';
-    const [init, signage, gps] = await Promise.all([
-      apiGet('/api/init'),
-      apiGet('/api/signage' + (G.eventId ? '?event=' + encodeURIComponent(G.eventId) : '')),
-      wantsGps ? apiGet('/api/vehicles/gps') : Promise.resolve(G.gps),
-    ]);
-    G.init = init; G.signage = signage; G.gps = gps || [];
+    if (G.view === 'ext') {
+      const q = new URLSearchParams();
+      if (G.locIds.length) q.set('ids', G.locIds.join(','));
+      if (G.eventId) q.set('event', G.eventId);
+      G.ext = await apiGet('/api/locations/overview' + (q.toString() ? '?' + q : ''));
+    } else {
+      const wantsGps = G.view === 'hq';
+      const [init, signage, gps, detail] = await Promise.all([
+        apiGet('/api/init'),
+        apiGet('/api/signage' + (G.eventId ? '?event=' + encodeURIComponent(G.eventId) : '')),
+        wantsGps ? apiGet('/api/vehicles/gps') : Promise.resolve(G.gps),
+        G.view === 'loc' ? apiGet('/api/locations/' + encodeURIComponent(G.locId) + '/detail').catch(e => (e instanceof AuthError ? Promise.reject(e) : null)) : Promise.resolve(null),
+      ]);
+      G.init = init; G.signage = signage; G.gps = gps || []; G.detail = detail;
+    }
     $('dot').className = 'dot';
     $('refreshTxt').textContent = hhmm(new Date()) + ' 更新';
     render();
@@ -296,8 +331,8 @@ function startRefresh() {
 function show(id, on, display) { $(id).style.display = on ? (display || '') : 'none'; }
 
 function showModeSelect() {
-  G.view = ''; G.locId = ''; clearInterval(G.timer);
-  $('hqView').classList.remove('show'); $('locView').classList.remove('show');
+  G.view = ''; G.locId = ''; G.locIds = []; clearInterval(G.timer);
+  $('hqView').classList.remove('show'); $('locView').classList.remove('show'); $('extView').classList.remove('show');
   show('locSelect', false); show('modeSelect', true, 'flex');
   show('badge', false); show('btnBack', false);
   setUrl();
@@ -314,11 +349,12 @@ async function showLocSelect() {
     '<div class="empty">拠点なし</div>';
 }
 
-function start(view, locId) {
-  G.view = view; G.locId = locId || ''; G.fitted = false;
+function start(view, locId, locIds) {
+  G.view = view; G.locId = locId || ''; G.locIds = locIds || []; G.fitted = false;
   show('modeSelect', false); show('locSelect', false);
   $('hqView').classList.toggle('show', view === 'hq');
   $('locView').classList.toggle('show', view === 'loc');
+  $('extView').classList.toggle('show', view === 'ext');
   show('btnBack', true);
   setUrl();
   loadAll();
@@ -327,7 +363,7 @@ function start(view, locId) {
 
 document.addEventListener('click', e => {
   const view = e.target.closest('[data-view]');
-  if (view) { view.dataset.view === 'hq' ? start('hq') : showLocSelect(); return; }
+  if (view) { const v = view.dataset.view; v === 'hq' ? start('hq') : v === 'ext' ? start('ext') : showLocSelect(); return; }
   const loc = e.target.closest('[data-loc]');
   if (loc) start('loc', loc.dataset.loc);
 });
@@ -335,6 +371,7 @@ document.addEventListener('click', e => {
 function render() {
   if (G.view === 'hq') renderHq();
   else if (G.view === 'loc') renderLoc();
+  else if (G.view === 'ext') renderExt();
 }
 
 function renderHq() {
@@ -494,23 +531,69 @@ function renderLoc() {
   $('locStats').innerHTML = sr('在庫中', inStock, 'var(--ok)') + sr('その他', eq.length - inStock - inop, 'var(--warn)') +
     sr('故障', inop, 'var(--danger)') + sr('合計', eq.length);
 
-  const rows = [];
-  for (const ev of G.signage.events) {
-    for (const cp of ev.cps) if (cp.loc_id === G.locId) rows.push({ ev, cp });
-  }
-  rows.sort((a, b) => (a.cp.date || '').localeCompare(b.cp.date || ''));
-  $('locSchedule').innerHTML = rows.map(({ ev, cp }) =>
-    `<div class="sch-row"><div class="sch-ev">${esc(ev.name)}</div>` +
-    `<div class="sch-name">${dirBadge(cp.direction)}${esc(cp.name)}</div>` +
-    `<div class="sch-date">📅 ${esc(cp.date || '')}${cp.schedule_label ? ' · ' + esc(cp.schedule_label) : ''}` +
-    ` · ${cp.done}/${cp.total}</div></div>`).join('') || '<div class="empty">予定なし</div>';
+  const sch = G.detail ? G.detail.schedule : [];
+  $('locSchedule').innerHTML = sch.map(r => {
+    const pct = r.total > 0 ? Math.round(r.done / r.total * 100) : 0;
+    const cls = r.total > 0 && r.done >= r.total ? 'done' : r.done > 0 ? 'partial' : 'zero';
+    const rest = r.total - r.done;
+    const pend = rest > 0 && r.pending.length
+      ? `<div class="pend">未: ${r.pending.slice(0, 6).map(p => esc(p.name)).join('、')}${rest > 6 ? ` ほか${rest - 6}件` : ''}</div>` : '';
+    return `<div class="sch-row"><div class="sch-ev">${esc(r.event_name)}</div>` +
+      `<div class="sch-name">${dirBadge(r.direction)}${esc(r.cp_name)}</div>` +
+      `<div class="sch-date">📅 ${esc(r.date || '')}${r.schedule_label ? ' · ' + esc(r.schedule_label) : ''}</div>` +
+      (r.total > 0 ? `<div class="bar-wrap" style="margin-top:6px;"><div class="bar ${cls}" style="width:${cls === 'zero' ? 0 : pct}%"></div><span class="frac">${r.done}/${r.total}</span></div>` : '') +
+      pend + `</div>`;
+  }).join('') || '<div class="empty">予定なし</div>';
+
+  $('locMoves').innerHTML = (G.detail ? G.detail.movements : []).slice(0, 10).map(m =>
+    `<div class="row"><div class="log-ts">${esc(hhmm(m.ts))}</div>` +
+    `<div class="row-main"><div class="row-name">${esc(m.eq_name || m.eq_id)}</div>` +
+    `<div class="row-meta">${esc(m.operator || '')}</div></div>` +
+    `<div class="pill ${m.action === '到着' ? 'pill-ok' : 'pill-warn'}">${esc(m.action || '')}</div></div>`
+  ).join('') || '<div class="empty">動きの記録なし</div>';
+}
+
+// 外部拠点を列で並べて表示（?view=ext / ?loc=A,B,C）
+function renderExt() {
+  const list = G.ext || [];
+  const badge = $('badge');
+  badge.textContent = '🎪 外部拠点 ' + list.length + 'か所';
+  badge.className = 'hdr-badge'; badge.style.display = '';
+  const stat = (cls, n, lbl) => `<div class="stat ${cls}"><div class="stat-num">${n}</div><div class="stat-lbl">${lbl}</div></div>`;
+  const flow = (d, o) => `<div class="ext-flowbox"><div class="t">${dirBadge(d)}${d === '着' ? '到着' : '出発'}</div>` +
+    `<div class="n">${o.waiting}<small>待ち ／ 済 ${o.done}</small></div></div>`;
+  $('extCols').innerHTML = list.map(l => {
+    const h = l.here, n = l.nextCp;
+    const pct = n && n.total ? Math.round(n.done / n.total * 100) : 0;
+    const cls = n && n.done >= n.total ? 'done' : n && n.done > 0 ? 'partial' : 'zero';
+    const next = n
+      ? `<div class="ext-next"><div class="nm">${dirBadge(n.direction)}${esc(n.name)}</div>` +
+        `<div class="ev">${esc(n.event_name)} · 📅 ${esc(n.date || '')}</div>` +
+        `<div class="bar-wrap"><div class="bar ${cls}" style="width:${cls === 'zero' ? 0 : pct}%"></div><span class="frac">${n.done}/${n.total}</span></div></div>`
+      : '<div class="ext-next"><div class="ev" style="margin:0;">予定のチェックポイントなし</div></div>';
+    const recent = (l.recent || []).map(m =>
+      `<div class="row"><div class="log-ts">${esc(hhmm(m.ts))}</div>` +
+      `<div class="row-main"><div class="row-name">${esc(m.eq_name || m.eq_id)}</div><div class="row-meta">${esc(m.operator || '')} · ${esc(ago(m.ts))}</div></div>` +
+      `<div class="pill ${m.action === '到着' ? 'pill-ok' : 'pill-warn'}">${esc(m.action || '')}</div></div>`).join('')
+      || '<div class="row-meta" style="padding:8px 0;">動きの記録なし</div>';
+    return `<div class="panel ext-col">
+      <div class="panel-hdr"><span class="ext-name">${locIcon(l.type)} ${esc(l.name)}</span><span class="p-count">${h.total}件</span></div>
+      <div class="panel-body">
+        <div class="stat-grid" style="grid-template-columns:repeat(3,1fr);">${stat('s-ok', h.inStock, '在庫')}${stat('s-ev', h.inTransit, '移動中')}${stat('s-inop', h.inop, '故障')}</div>
+        <div class="ext-flowrow">${flow('着', l.incoming)}${flow('発', l.outgoing)}</div>
+        <div class="ext-sec">次のチェックポイント</div>${next}
+        <div class="ext-sec">直近の動き</div>${recent}
+      </div></div>`;
+  }).join('') || '<div class="empty">' + (G.eventId ? 'このイベントで使う外部拠点がありません' : '外部拠点なし（イベントのCP追加から登録できます）') + '</div>';
 }
 
 window.onload = () => {
   const q = new URLSearchParams(location.search);
   G.eventId = q.get('event') || '';
   const view = q.get('view'), loc = q.get('loc');
-  if (loc) start('loc', loc);
+  if (loc && loc.includes(',')) start('ext', '', loc.split(',').map(x => x.trim()).filter(Boolean));
+  else if (loc) start('loc', loc);
+  else if (view === 'ext') start('ext');
   else if (view === 'hq') start('hq');
 };
 </script>
