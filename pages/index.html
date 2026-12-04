@@ -194,12 +194,12 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 .id-btn-no { background: #1a1a2a; color: var(--muted); border: 1px solid var(--border); }
 
 /* ===== CRUDモーダル ===== */
-#eqModal, #locModal, #fmModal, #pickModal {
+#eqModal, #locModal, #fmModal, #pickModal, #extLocModal {
   display: none; position: fixed; inset: 0; z-index: 300;
   background: rgba(0,0,0,0.85); align-items: center; justify-content: center;
   overflow-y: auto; padding: 16px;
 }
-#eqModal.show, #locModal.show, #fmModal.show, #pickModal.show { display: flex; }
+#eqModal.show, #locModal.show, #fmModal.show, #pickModal.show, #extLocModal.show { display: flex; }
 .crud-modal-box {
   background: var(--bg2); border: 1px solid var(--border); border-radius: 16px;
   padding: 24px; width: 100%; max-width: 440px;
@@ -404,6 +404,10 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
     <div id="tab-admin" class="tab-pane">
       <div class="tab-scroll">
         <div class="card">
+          <div class="card-title">団体設定</div>
+          <div id="orgSettings"><div style="color:var(--muted);">読み込み中...</div></div>
+        </div>
+        <div class="card">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
             <div class="card-title" style="margin-bottom:0;">機材</div>
             <button class="crud-add-btn" onclick="openEqModal()">＋ 追加</button>
@@ -524,9 +528,9 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 <div id="locModal">
   <div class="crud-modal-box">
     <div class="crud-modal-title" id="locModalTitle">拠点を追加</div>
-    <div class="crud-field">
+    <div class="crud-field" id="locIdField">
       <label>ID</label>
-      <input id="locId" placeholder="LOC-0001" />
+      <input id="locId" />
     </div>
     <div class="crud-field">
       <label>名前 *</label>
@@ -534,7 +538,7 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
     </div>
     <div class="crud-field">
       <label>種別</label>
-      <input id="locType" placeholder="倉庫 / 会場 / etc" />
+      <select id="locType"></select>
     </div>
     <div class="crud-field">
       <label>バーコード</label>
@@ -543,6 +547,22 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
     <div class="crud-modal-btns">
       <button class="crud-btn-cancel" onclick="closeLocModal()">キャンセル</button>
       <button class="crud-btn-save" onclick="saveLoc()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 外部拠点の新規追加（フォームの上に重ねて表示） -->
+<div id="extLocModal">
+  <div class="crud-modal-box">
+    <div class="crud-modal-title">外部拠点を追加</div>
+    <div class="crud-field">
+      <label>名前 *</label>
+      <input id="extLocName" placeholder="会場・ホテル・控室など"
+             onkeydown="if(event.key==='Enter'){event.preventDefault();saveExtLoc();}" />
+    </div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeExtLoc()">キャンセル</button>
+      <button class="crud-btn-save" onclick="saveExtLoc()">追加</button>
     </div>
   </div>
 </div>
@@ -571,6 +591,7 @@ const G = {
   snippets: [],
   evDetailId: '',
   evD: { schedules: [], checkpoints: [], items: [] },
+  org: null,
   checkpoints: [],
   eventItems: [],
   checkStatus: [],
@@ -600,6 +621,7 @@ window.onload = async function() {
   renderAdminEq();
   renderAdminLoc();
   renderAdminOps();
+  loadOrg();
 
   document.getElementById('loadOverlay').style.display = 'none';
   document.getElementById('loadingDot').classList.add('ok');
@@ -1084,7 +1106,7 @@ function renderAdminLoc() {
     `<div class="crud-row">
       <div class="crud-row-info">
         <div class="crud-row-name">${esc(l.name)}</div>
-        <div class="crud-row-sub">${esc(l.type || '')} · ${esc(l.id)}</div>
+        <div class="crud-row-sub">${esc(locTypeLabel(l.type))} · ${esc(l.id)}</div>
       </div>
       <button class="crud-edit-btn" onclick="openLocModal(G.locations.find(x=>x.id==='${esc(l.id)}'))">編集</button>
       <button class="crud-del-btn" onclick="deleteLoc('${esc(l.id)}')">削除</button>
@@ -1150,15 +1172,31 @@ async function deleteEq(id) {
 }
 
 // ===== 拠点CRUD =====
+const LOC_TYPES = [
+  { v: 'permanent', t: '部室・倉庫' },
+  { v: 'venue',     t: '外部（会場・ホテルなど）' },
+  { v: 'vehicle',   t: '機材車' },
+  { v: 'cart',      t: '台車' },
+  { v: 'storage',   t: '収納（棚・ケース）' },
+];
+const locTypeLabel = t => LOC_TYPES.find(x => x.v === t)?.t || t || '種別なし';
+function fillLocTypeSelect(cur) {
+  const list = [...LOC_TYPES];
+  if (cur !== undefined && !list.some(x => x.v === cur)) list.push({ v: cur, t: cur ? cur + '（旧）' : '（未設定）' });
+  const sel = document.getElementById('locType');
+  sel.innerHTML = list.map(x => `<option value="${esc(x.v)}">${esc(x.t)}</option>`).join('');
+  sel.value = cur !== undefined ? cur : 'permanent';
+}
 let _locEditId = null;
 function openLocModal(loc = null) {
   _locEditId = loc ? loc.id : null;
   document.getElementById('locModalTitle').textContent = loc ? '拠点を編集' : '拠点を追加';
+  document.getElementById('locIdField').style.display = loc ? '' : 'none';
   const idEl = document.getElementById('locId');
   idEl.value = loc ? loc.id : '';
-  idEl.disabled = !!loc;
+  idEl.disabled = true;
   document.getElementById('locName').value    = loc?.name    || '';
-  document.getElementById('locType').value    = loc?.type    || '';
+  fillLocTypeSelect(loc ? (loc.type || '') : undefined);
   document.getElementById('locBarcode').value = loc?.barcode || '';
   document.getElementById('locModal').classList.add('show');
 }
@@ -1168,46 +1206,100 @@ async function saveLoc() {
   if (!name) { showFlash('ng', '名前は必須です'); return; }
   const body = {
     name,
-    type:    document.getElementById('locType').value.trim(),
+    type:    document.getElementById('locType').value,
     barcode: document.getElementById('locBarcode').value.trim(),
   };
-  if (_locEditId) {
+  const wasEdit = !!_locEditId;
+  if (wasEdit) {
     const res = await apiFetch(`/api/locations/${encodeURIComponent(_locEditId)}`, 'PUT', body);
-    if (!res) return;
+    if (!res) { showFlash('ng', '更新に失敗しました'); return; }
     const idx = G.locations.findIndex(l => l.id === _locEditId);
     if (idx >= 0) G.locations[idx] = { ...G.locations[idx], ...body };
   } else {
-    const id = document.getElementById('locId').value.trim();
-    if (!id) { showFlash('ng', 'IDは必須です'); return; }
-    const res = await apiFetch('/api/locations', 'POST', { id, ...body });
-    if (!res) return;
-    G.locations.push({ id, ...body });
+    const res = await apiFetch('/api/locations', 'POST', body);
+    if (!res) { showFlash('ng', '追加に失敗しました'); return; }
+    G.locations.push({ id: res.id, ...body, note: '' });
   }
   closeLocModal();
   renderAdminLoc();
-  showFlash('ok', _locEditId ? '更新しました' : '追加しました');
+  showFlash('ok', wasEdit ? '更新しました' : '追加しました');
 }
 async function deleteLoc(id) {
-  if (!confirm(`「${G.locations.find(l=>l.id===id)?.name || id}」を削除しますか？`)) return;
+  const loc = G.locations.find(l => l.id === id);
+  const n = G.equipment.filter(e => e.current_loc === id || e.home_loc === id).length;
+  const warn = n ? `\nこの拠点を現在地・定置場所にしている機材が${n}件あります。` : '';
+  if (!confirm(`「${loc?.name || id}」を削除しますか？\nチェックポイントや機材からの参照は残り、拠点名の代わりにIDが表示されます。${warn}`)) return;
   const res = await apiFetch(`/api/locations/${encodeURIComponent(id)}`, 'DELETE');
-  if (!res && res !== null) return;
+  if (!res) { showFlash('ng', '削除に失敗しました'); return; }
   G.locations = G.locations.filter(l => l.id !== id);
   renderAdminLoc();
   showFlash('ok', '削除しました');
 }
 
+// ===== 外部拠点の新規追加（フォーム内の「＋ 外部拠点を新規追加…」から） =====
+let _extCb = null;
+function askNewVenue(cb) {
+  _extCb = cb;
+  document.getElementById('extLocName').value = '';
+  document.getElementById('extLocModal').classList.add('show');
+  setTimeout(() => document.getElementById('extLocName').focus(), 50);
+}
+function closeExtLoc() { document.getElementById('extLocModal').classList.remove('show'); _extCb = null; }
+async function saveExtLoc() {
+  const name = document.getElementById('extLocName').value.trim();
+  if (!name) { showFlash('ng', '名前は必須です'); return; }
+  const r = await apiFetch('/api/locations', 'POST', { name, type: 'venue' });
+  if (!r) { showFlash('ng', '追加に失敗しました'); return; }
+  G.locations.push({ id: r.id, name, type: 'venue', barcode: '', note: '' });
+  const cb = _extCb;
+  closeExtLoc();
+  renderAdminLoc();
+  if (cb) cb(r.id);
+  showFlash('ok', `外部拠点「${name}」を追加しました`);
+}
+
+// 拠点セレクトの選択肢（種別ごとにグループ化）
+function locOptions(blank, withNew) {
+  const groups = [
+    ['拠点（部室・倉庫）', ['permanent', 'storage']],
+    ['外部（会場・ホテルなど）', ['venue']],
+    ['車両', ['vehicle', 'cart']],
+  ];
+  const known = new Set(groups.flatMap(g => g[1]));
+  const out = blank ? [{ v: '', t: blank }] : [];
+  groups.forEach(([g, types]) => G.locations.filter(l => types.includes(l.type)).forEach(l => out.push({ g, v: l.id, t: l.name })));
+  G.locations.filter(l => !known.has(l.type)).forEach(l => out.push({ g: 'その他', v: l.id, t: l.name }));
+  if (withNew) out.push({ v: '__new__', t: '＋ 外部拠点を新規追加…' });
+  return out;
+}
+
 // ===== 汎用フォーム =====
 let _fm = null;
 const enc = encodeURIComponent;
+// フィールド: select の options は配列または関数。option に g を付けると optgroup 化。
+// select に onChange(vals) を付けると変更時に呼ばれる。newLoc:true なら「＋ 外部拠点を新規追加…」(value '__new__') を扱う。
 function openForm(title, fields, onSave) {
   _fm = { fields, onSave };
   document.getElementById('fmTitle').textContent = title;
-  document.getElementById('fmBody').innerHTML = fields.map((f, i) => {
+  renderFormFields();
+  document.getElementById('fmModal').classList.add('show');
+}
+function renderSelectOptions(f) {
+  const list = typeof f.options === 'function' ? f.options() : f.options;
+  let html = '', grp = null;
+  for (const o of list) {
+    const g = o.g || null;
+    if (g !== grp) { if (grp) html += '</optgroup>'; grp = g; if (grp) html += `<optgroup label="${esc(grp)}">`; }
+    html += `<option value="${esc(o.v)}"${o.v === f.value ? ' selected' : ''}>${esc(o.t)}</option>`;
+  }
+  if (grp) html += '</optgroup>';
+  return html;
+}
+function renderFormFields() {
+  document.getElementById('fmBody').innerHTML = _fm.fields.map((f, i) => {
     const id = 'fm_' + i, label = esc(f.label) + (f.required ? ' *' : '');
     if (f.type === 'select') {
-      return `<div class="crud-field"><label>${label}</label><select id="${id}">${
-        f.options.map(o => `<option value="${esc(o.v)}"${o.v === f.value ? ' selected' : ''}>${esc(o.t)}</option>`).join('')
-      }</select></div>`;
+      return `<div class="crud-field"><label>${label}</label><select id="${id}">${renderSelectOptions(f)}</select></div>`;
     }
     if (f.type === 'checkbox') {
       return `<div class="crud-field" style="flex-direction:row; align-items:center; gap:10px;">
@@ -1217,19 +1309,42 @@ function openForm(title, fields, onSave) {
     if (f.type === 'textarea') {
       return `<div class="crud-field"><label>${label}</label><textarea id="${id}" rows="3">${esc(f.value)}</textarea></div>`;
     }
-    return `<div class="crud-field"><label>${label}</label><input type="${f.type || 'text'}" id="${id}" value="${esc(f.value)}"></div>`;
+    return `<div class="crud-field"><label>${label}</label><input type="${f.type || 'text'}" id="${id}" value="${esc(f.value)}"${f.type === 'password' ? ' autocomplete="off"' : ''}></div>`;
   }).join('');
-  document.getElementById('fmModal').classList.add('show');
+  _fm.fields.forEach((f, i) => {
+    if (f.type !== 'select' || !(f.onChange || f.newLoc)) return;
+    const el = document.getElementById('fm_' + i);
+    el.dataset.prev = el.value;
+    el.addEventListener('change', () => {
+      if (f.newLoc && el.value === '__new__') {
+        el.value = el.dataset.prev;
+        askNewVenue(newId => {
+          const vals = readFormValues();
+          vals[f.key] = newId;
+          _fm.fields.forEach(x => { if (x.key in vals) x.value = vals[x.key]; });
+          renderFormFields();
+        });
+        return;
+      }
+      el.dataset.prev = el.value;
+      if (f.onChange) f.onChange(readFormValues());
+    });
+  });
+}
+function readFormValues() {
+  const vals = {};
+  _fm.fields.forEach((f, i) => {
+    const el = document.getElementById('fm_' + i);
+    vals[f.key] = f.type === 'checkbox' ? el.checked : (f.type === 'password' ? el.value : el.value.trim());
+  });
+  return vals;
 }
 function closeForm() { document.getElementById('fmModal').classList.remove('show'); _fm = null; }
 async function submitForm() {
   if (!_fm) return;
-  const vals = {};
-  for (let i = 0; i < _fm.fields.length; i++) {
-    const f = _fm.fields[i], el = document.getElementById('fm_' + i);
-    const v = f.type === 'checkbox' ? el.checked : el.value.trim();
-    if (f.required && !v) { showFlash('ng', `${f.label}は必須です`); return; }
-    vals[f.key] = v;
+  const vals = readFormValues();
+  for (const f of _fm.fields) {
+    if (f.required && !vals[f.key]) { showFlash('ng', `${f.label}は必須です`); return; }
   }
   if (await _fm.onSave(vals) !== false) closeForm();
 }
@@ -1385,16 +1500,42 @@ function openScheduleForm() {
     await evChanged(); showFlash('ok', '日程を追加しました');
   });
 }
+// テンプレートの steps から、使われている拠点の役割（A,B,C…）とそのステップ名を取り出す
+function tplRoles(t) {
+  let steps = [];
+  try { steps = typeof t.steps === 'string' ? JSON.parse(t.steps) : (t.steps || []); } catch {}
+  const m = new Map();
+  steps.forEach(st => {
+    if (!st.loc_role) return;
+    if (!m.has(st.loc_role)) m.set(st.loc_role, []);
+    m.get(st.loc_role).push(st.name);
+  });
+  return [...m.keys()].sort().map(role => {
+    const names = m.get(role);
+    return { role, names: names.slice(0, 3).join('・') + (names.length > 3 ? '…' : '') };
+  });
+}
 function openTemplateScheduleForm() {
   if (!G.cpTemplates.length) { showFlash('warn', 'CPテンプレートがありません'); return; }
-  openForm('テンプレートから日程追加', [
-    { key: 'template_id', label: 'テンプレート', type: 'select', value: G.cpTemplates[0].id, options: opts(G.cpTemplates, 'id', 'name') },
-    { key: 'date', label: '日付', type: 'date', required: true, value: '' },
-    { key: 'label', label: 'ラベル', value: '' },
-    { key: 'loc_a_id', label: '拠点A', type: 'select', value: '', options: opts(G.locations, 'id', 'name', '(なし)') },
-    { key: 'loc_b_id', label: '拠点B', type: 'select', value: '', options: opts(G.locations, 'id', 'name', '(なし)') },
-  ], async v => {
-    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/schedules/from-template`, 'POST', v)) { showFlash('ng', '追加に失敗しました'); return false; }
+  const build = (v = {}) => {
+    const tid = v.template_id || G.cpTemplates[0].id;
+    const roles = tplRoles(G.cpTemplates.find(t => t.id === tid) || {});
+    return [
+      { key: 'template_id', label: 'テンプレート', type: 'select', value: tid, options: opts(G.cpTemplates, 'id', 'name'),
+        onChange: vals => { _fm.fields = build(vals); renderFormFields(); } },
+      { key: 'date', label: '日付', type: 'date', required: true, value: v.date || '' },
+      { key: 'label', label: 'ラベル', value: v.label || '' },
+      ...roles.map(r => ({
+        key: 'role_' + r.role, label: `拠点${r.role}（${r.names}）`, type: 'select', newLoc: true,
+        value: v['role_' + r.role] || '', options: () => locOptions('(なし)', true),
+      })),
+    ];
+  };
+  openForm('テンプレートから日程追加', build(), async v => {
+    const locs = {};
+    Object.keys(v).forEach(k => { if (k.startsWith('role_') && v[k]) locs[k.slice(5)] = v[k]; });
+    const body = { template_id: v.template_id, date: v.date, label: v.label, locs };
+    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/schedules/from-template`, 'POST', body)) { showFlash('ng', '追加に失敗しました'); return false; }
     await evChanged(); showFlash('ok', '日程を追加しました');
   });
 }
@@ -1403,7 +1544,7 @@ function openCpForm() {
   openForm('チェックポイントを追加', [
     { key: 'schedule_id', label: '日程', type: 'select', value: G.evD.schedules[0].id, options: opts(G.evD.schedules, 'id', s => s.date + (s.label && s.label !== s.date ? ' ' + s.label : '')) },
     { key: 'name', label: '名前', required: true, value: '' },
-    { key: 'loc_id', label: '拠点', type: 'select', value: '', options: opts(G.locations, 'id', 'name', '(なし)') },
+    { key: 'loc_id', label: '拠点', type: 'select', newLoc: true, value: '', options: () => locOptions('(なし)', true) },
     { key: 'direction', label: '方向', type: 'select', value: '発', options: [{ v: '発', t: '発' }, { v: '着', t: '着' }] },
   ], async v => {
     v.order_num = G.evD.checkpoints.filter(c => c.schedule_id === v.schedule_id).length;
@@ -1475,6 +1616,72 @@ async function deleteEventItem(itemId) {
   if (!confirm(`「${it ? itemLabel(it) : itemId}」をリストから外しますか？（チェック状態も削除）`)) return;
   if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/items/${enc(itemId)}`, 'DELETE')) { showFlash('ng', '削除に失敗しました'); return; }
   await evChanged(); showFlash('ok', '削除しました');
+}
+
+// ===== 団体設定 =====
+async function loadOrg() {
+  const r = await apiFetch('/api/org');
+  if (r) { G.org = r; renderOrg(); }
+}
+function renderOrg() {
+  const el = document.getElementById('orgSettings');
+  if (!el) return;
+  const o = G.org;
+  if (!o) { el.innerHTML = '<div style="color:var(--muted);">読み込めませんでした</div>'; return; }
+  el.innerHTML = `
+    <div class="crud-row"><div class="crud-row-info">
+      <div class="crud-row-sub">団体ID</div><div class="crud-row-name">${esc(o.org_id)}</div></div></div>
+    <div class="crud-row"><div class="crud-row-info">
+      <div class="crud-row-sub">URL</div><div class="crud-row-name" style="font-size:13px; word-break:break-all;">${esc(location.host)}</div></div></div>
+    <div class="crud-row"><div class="crud-row-info">
+      <div class="crud-row-sub">団体名</div><div class="crud-row-name">${esc(o.name)}</div></div>
+      <button class="crud-edit-btn" onclick="openOrgNameForm()">編集</button></div>
+    <div class="crud-row"><div class="crud-row-info">
+      <div class="crud-row-sub">パスワード</div>
+      <div class="crud-row-name">${o.hasPassword ? '🔒 設定あり' : '未設定（URLを知っていれば誰でもアクセスできます）'}</div></div>
+      ${o.hasPassword
+        ? `<button class="crud-edit-btn" onclick="openPasswordForm('change')">変更</button><button class="crud-del-btn" onclick="openPasswordForm('remove')">解除</button>`
+        : `<button class="crud-edit-btn" onclick="openPasswordForm('set')">設定</button>`}
+    </div>`;
+}
+function openOrgNameForm() {
+  openForm('団体名を編集', [{ key: 'name', label: '団体名', required: true, value: G.org.name }], async v => {
+    if (!await apiFetch('/api/org', 'PUT', v)) { showFlash('ng', '更新に失敗しました'); return false; }
+    G.org.name = v.name; renderOrg(); showFlash('ok', '更新しました');
+  });
+}
+function openPasswordForm(mode) {
+  const f = [];
+  if (mode !== 'set') f.push({ key: 'current', label: '現在のパスワード', type: 'password', required: true, value: '' });
+  if (mode !== 'remove') {
+    f.push({ key: 'next', label: '新しいパスワード（6文字以上）', type: 'password', required: true, value: '' });
+    f.push({ key: 'confirm', label: '新しいパスワード（確認）', type: 'password', required: true, value: '' });
+  }
+  const title = { set: 'パスワードを設定', change: 'パスワードを変更', remove: 'パスワードを解除' }[mode];
+  openForm(title, f, async v => {
+    if (mode !== 'remove') {
+      if (v.next.length < 6) { showFlash('ng', '新しいパスワードは6文字以上にしてください'); return false; }
+      if (v.next !== v.confirm) { showFlash('ng', '確認用のパスワードが一致しません'); return false; }
+    } else if (!confirm('パスワードを解除すると、URLを知っていれば誰でもアクセスできます。解除しますか？')) {
+      return false;
+    }
+    let res;
+    try {
+      res = await fetch('/api/org/password', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(mode === 'remove' ? { current_password: v.current, remove: true } : { current_password: v.current, new_password: v.next }),
+      });
+    } catch { showFlash('ng', '通信に失敗しました'); return false; }
+    if (!res.ok) {
+      showFlash('ng', res.status === 403 ? '現在のパスワードが違います'
+        : res.status === 429 ? '試行回数が多すぎます。しばらくしてからやり直してください'
+        : res.status === 400 ? '入力内容を確認してください' : `失敗しました（${res.status}）`);
+      return false;
+    }
+    const r = await res.json();
+    G.org.hasPassword = !!r.hasPassword; renderOrg();
+    showFlash('ok', mode === 'remove' ? 'パスワードを解除しました' : mode === 'set' ? 'パスワードを設定しました' : 'パスワードを変更しました');
+  });
 }
 
 // ===== 作業者CRUD =====

@@ -12,6 +12,7 @@ import { adminRouter } from './routes/admin';
 import { vehiclesRouter } from './routes/vehicles';
 import { operatorsRouter } from './routes/operators';
 import { signageRouter } from './routes/signage';
+import { orgRouter } from './routes/org';
 import { getOrgId, checkPassword } from './middleware/auth';
 import type { Env, AppType } from './types';
 
@@ -47,6 +48,7 @@ app.route('/api/logs',        logsRouter);
 app.route('/api/vehicles',    vehiclesRouter);
 app.route('/api/operators',   operatorsRouter);
 app.route('/api/signage',     signageRouter);
+app.route('/api/org',         orgRouter);
 app.route('/admin',          adminRouter);
 
 // ===== 初期データ一括取得 =====

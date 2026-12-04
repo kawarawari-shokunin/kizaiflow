@@ -166,7 +166,7 @@ eventItemsRouter.post('/:eventId/checkpoints', async (c) => {
 eventItemsRouter.post('/:eventId/schedules/from-template', async (c) => {
   const orgId = c.get('orgId') as string;
   const eventId = c.req.param('eventId');
-  const { template_id, date, loc_a_id, loc_b_id, label } = await c.req.json<any>();
+  const { template_id, date, loc_a_id, loc_b_id, label, locs } = await c.req.json<any>();
   const db = c.env.DB;
 
   const tmpl = await db.prepare(
@@ -191,7 +191,8 @@ eventItemsRouter.post('/:eventId/schedules/from-template', async (c) => {
   // チェックポイント生成
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
-    const locId = step.loc_role === 'A' ? loc_a_id : step.loc_role === 'B' ? loc_b_id : '';
+    const roleLocs: Record<string, string> = { ...(loc_a_id ? { A: loc_a_id } : {}), ...(loc_b_id ? { B: loc_b_id } : {}), ...(locs || {}) };
+    const locId = (typeof roleLocs[step.loc_role] === 'string' ? roleLocs[step.loc_role] : '') || '';
     const cpId = `CP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}-${i}`;
     await db.prepare(`
       INSERT INTO event_checkpoints (id, org_id, event_id, schedule_id, name, loc_id, direction, order_num)
