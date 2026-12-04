@@ -47,6 +47,96 @@ vehiclesRouter.get('/gps', async (c) => {
   }));
 });
 
+const VEHICLE_TYPE_SQL = `('vehicle','cart','機材車','台車')`;
+
+const tripView = (t: any, nm: Map<string, string>) => t && ({
+  id: t.id, from_loc: t.from_loc, from_name: nm.get(t.from_loc) ?? null,
+  to_loc: t.to_loc, to_name: nm.get(t.to_loc) ?? null, departed_at: t.departed_at,
+});
+
+// 機材車の一覧（位置・移動・積載数）
+vehiclesRouter.get('/overview', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+  const [vehRes, gpsRes, openRes, doneRes, loadRes, nameRes] = await db.batch([
+    db.prepare(`SELECT id, name, type FROM locations WHERE org_id = ? AND archived_at IS NULL AND type IN ${VEHICLE_TYPE_SQL} ORDER BY name`).bind(orgId),
+    db.prepare('SELECT loc_id, lat, lng, mode, operator, updated_at FROM vehicle_gps WHERE org_id = ?').bind(orgId),
+    db.prepare(`SELECT id, loc_id, from_loc, to_loc, departed_at FROM vehicle_trips WHERE org_id = ? AND status = 'open' ORDER BY id`).bind(orgId),
+    db.prepare(`
+      SELECT t.loc_id, t.arrived_loc, t.arrived_at FROM vehicle_trips t
+      WHERE t.org_id = ? AND t.status = 'done'
+        AND t.id = (SELECT MAX(x.id) FROM vehicle_trips x WHERE x.org_id = t.org_id AND x.loc_id = t.loc_id AND x.status = 'done')
+    `).bind(orgId),
+    db.prepare(`
+      SELECT current_loc AS loc_id, COUNT(*) AS total, SUM(CASE WHEN inop = 1 THEN 1 ELSE 0 END) AS inop
+      FROM equipment
+      WHERE org_id = ? AND archived_at IS NULL
+        AND current_loc IN (SELECT id FROM locations WHERE org_id = ? AND archived_at IS NULL AND type IN ${VEHICLE_TYPE_SQL})
+      GROUP BY current_loc
+    `).bind(orgId, orgId),
+    db.prepare('SELECT id, name FROM locations WHERE org_id = ?').bind(orgId),
+  ]);
+  const nm = new Map((nameRes.results as any[]).map(l => [l.id, l.name]));
+  const gps = new Map((gpsRes.results as any[]).map(g => [g.loc_id, g]));
+  const open = new Map((openRes.results as any[]).map(t => [t.loc_id, t]));  // id昇順なので最新のopenが残る
+  const done = new Map((doneRes.results as any[]).map(t => [t.loc_id, t]));
+  const load = new Map((loadRes.results as any[]).map(l => [l.loc_id, l]));
+
+  return c.json((vehRes.results as any[]).map(v => {
+    const g = gps.get(v.id), d: any = done.get(v.id), l: any = load.get(v.id);
+    return {
+      id: v.id, name: v.name, type: v.type,
+      gps: g ? { lat: g.lat, lng: g.lng, mode: g.mode, operator: g.operator || '', updated_at: g.updated_at } : null,
+      trip: tripView(open.get(v.id), nm) || null,
+      last_arrived_loc: d?.arrived_loc ?? null,
+      last_arrived_name: d?.arrived_loc ? nm.get(d.arrived_loc) ?? null : null,
+      last_arrived_at: d?.arrived_at ?? null,
+      loaded: { total: l?.total ?? 0, inop: l?.inop ?? 0 },
+    };
+  }));
+});
+
+// 機材車の詳細（位置・移動履歴・位置の履歴点・積載機材）
+vehiclesRouter.get('/:locId/detail', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const locId = c.req.param('locId');
+  const db = c.env.DB;
+  const [locRes, gpsRes, openRes, doneRes, tripsRes, ptsRes, eqRes, nameRes] = await db.batch([
+    db.prepare('SELECT id, name, type FROM locations WHERE id = ? AND org_id = ?').bind(locId, orgId),
+    db.prepare('SELECT lat, lng, mode, operator, updated_at FROM vehicle_gps WHERE org_id = ? AND loc_id = ?').bind(orgId, locId),
+    db.prepare(`SELECT id, from_loc, to_loc, departed_at FROM vehicle_trips WHERE org_id = ? AND loc_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1`).bind(orgId, locId),
+    db.prepare(`SELECT arrived_loc, arrived_at FROM vehicle_trips WHERE org_id = ? AND loc_id = ? AND status = 'done' ORDER BY id DESC LIMIT 1`).bind(orgId, locId),
+    db.prepare(`
+      SELECT t.id, t.from_loc, lf.name AS from_name, t.to_loc, lt.name AS to_name,
+             t.arrived_loc, la.name AS arrived_name, t.status, t.departed_at, t.arrived_at, t.operator
+      FROM vehicle_trips t
+      LEFT JOIN locations lf ON lf.id = t.from_loc    AND lf.org_id = t.org_id
+      LEFT JOIN locations lt ON lt.id = t.to_loc      AND lt.org_id = t.org_id
+      LEFT JOIN locations la ON la.id = t.arrived_loc AND la.org_id = t.org_id
+      WHERE t.org_id = ? AND t.loc_id = ?
+      ORDER BY t.id DESC LIMIT 20
+    `).bind(orgId, locId),
+    db.prepare('SELECT event, lat, lng, ts, operator FROM vehicle_events WHERE org_id = ? AND loc_id = ? ORDER BY ts DESC, id DESC LIMIT 30').bind(orgId, locId),
+    db.prepare('SELECT id, name, category, status, inop FROM equipment WHERE org_id = ? AND current_loc = ? AND archived_at IS NULL ORDER BY name').bind(orgId, locId),
+    db.prepare('SELECT id, name FROM locations WHERE org_id = ?').bind(orgId),
+  ]);
+  const location = locRes.results[0] as any;
+  if (!location) return c.json({ error: 'not found' }, 404);
+  const nm = new Map((nameRes.results as any[]).map(l => [l.id, l.name]));
+  const d: any = doneRes.results[0];
+  return c.json({
+    location,
+    gps: gpsRes.results[0] ? { ...(gpsRes.results[0] as any), operator: (gpsRes.results[0] as any).operator || '' } : null,
+    trip: tripView(openRes.results[0], nm) || null,
+    last_arrived_loc: d?.arrived_loc ?? null,
+    last_arrived_name: d?.arrived_loc ? nm.get(d.arrived_loc) ?? null : null,
+    last_arrived_at: d?.arrived_at ?? null,
+    trips: tripsRes.results,
+    points: (ptsRes.results as any[]).slice().reverse(),
+    equipment: (eqRes.results as any[]).map(e => ({ ...e, inop: !!e.inop })),
+  });
+});
+
 // 車両のGPS位置を更新（Driverページから）
 vehiclesRouter.put('/:locId/gps', async (c) => {
   const orgId = c.get('orgId') as string;
