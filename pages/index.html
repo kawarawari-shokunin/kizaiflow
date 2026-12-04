@@ -451,6 +451,10 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
             <div style="color:var(--muted);">読み込み中...</div>
           </div>
         </div>
+        <div class="card" id="opsLowCard" style="display:none;">
+          <div class="card-title">在庫不足の消耗品 <span id="opsLowCount" class="ext-pill warn" style="margin-left:6px;"></span></div>
+          <div id="opsLowList"></div>
+        </div>
         <div class="card">
           <div class="card-title">貸出中 <span id="opsLoanCount" class="ext-pill other" style="margin-left:6px;"></span></div>
           <div id="opsLoanList"><div style="color:var(--muted);">読み込み中...</div></div>
@@ -731,6 +735,7 @@ window.onload = async function() {
 
   G.cpTemplates = data.cpTemplates || [];
   G.snippets    = data.snippets    || [];
+  G.consumables = data.consumables || [];
   rebuildEventSel();
   rebuildOperatorSel();
 
@@ -1414,7 +1419,7 @@ async function updateVehMap(d) {
 }
 
 // ===== 運用 =====
-let _opsTimer = null, _opsData = null, _opsBadge = '', _opsLoan = null, _opsLoanErr = false;
+let _opsTimer = null, _opsData = null, _opsBadge = '', _opsLoan = null, _opsLoanErr = false, _opsStock = null;
 const _opsOpen = new Set();
 
 function ago(iso) {
@@ -1428,9 +1433,10 @@ function ago(iso) {
 }
 
 async function loadOps() {
-  const [data, loan] = await Promise.all([apiFetch('/api/events/ops/summary'), apiFetch('/api/logs/simple/out')]);
+  const [data, loan, stock] = await Promise.all([apiFetch('/api/events/ops/summary'), apiFetch('/api/logs/simple/out'), apiFetch('/api/consumables/stock')]);
   _opsLoanErr = !Array.isArray(loan);
   if (!_opsLoanErr) _opsLoan = loan;
+  if (Array.isArray(stock)) _opsStock = stock;
   const upd = document.getElementById('opsUpdated');
   if (!data) { upd.textContent = '取得に失敗しました'; renderOps(); return; }
   _opsData = data;
@@ -1468,8 +1474,23 @@ function renderLoan() {
     || muted('貸出中の機材はありません');
 }
 
+function renderLowStock() {
+  const card = document.getElementById('opsLowCard');
+  const low = (_opsStock || []).filter(c => c.low);
+  card.style.display = low.length ? '' : 'none';
+  if (!low.length) return;
+  document.getElementById('opsLowCount').textContent = low.length + '件';
+  document.getElementById('opsLowList').innerHTML = low.map(c => {
+    const where = c.by_loc.filter(b => (c.usage_type === 'multi' ? b.qty_new + b.qty_used : b.quantity) > 0)
+      .map(b => `${esc(locLabel(b.loc_id))} ${c.usage_type === 'multi' ? b.qty_new + b.qty_used : b.quantity}`).join('、');
+    return `<div class="ops-row"><div><b>${esc(c.name)}</b>${c.spec ? ' <small>' + esc(c.spec) + '</small>' : ''}<br><small>${esc(where) || '在庫なし'}</small></div>
+      <div style="text-align:right; white-space:nowrap;"><span class="loan-days ng">${c.total_all}${esc(c.unit || '')}</span><br><small>発注点 ${c.min_stock}</small></div></div>`;
+  }).join('');
+}
+
 function renderOps() {
   renderLoan();
+  renderLowStock();
   const progEl = document.getElementById('opsProgressList');
   const recEl = document.getElementById('opsRecent');
   const badgeEl = document.getElementById('opsBadges');
@@ -1984,7 +2005,7 @@ function setFormValue(key, value) {
   const el = document.getElementById('fm_' + i);
   if (el) el.value = value;
 }
-function closeForm() { document.getElementById('fmModal').classList.remove('show'); _fm = null; }
+function closeForm() { document.getElementById('fmModal').classList.remove('show'); document.getElementById('fmTitle').style.color = ''; _fm = null; }
 async function submitForm() {
   if (!_fm) return;
   const vals = readFormValues();
@@ -2052,7 +2073,7 @@ async function deleteEvent(id) {
 // ===== イベント詳細 =====
 async function openEventDetail(id) {
   G.evDetailId = id;
-  G.evD = { schedules: [], checkpoints: [], items: [] };
+  G.evD = { schedules: [], checkpoints: [], items: [], cons: [] };
   document.getElementById('eventListView').style.display = 'none';
   document.getElementById('eventDetailView').style.display = '';
   document.getElementById('evDetailBody').innerHTML = '<div style="color:var(--muted);">読み込み中...</div>';
@@ -2065,12 +2086,13 @@ function closeEventDetail() {
 }
 async function loadEventDetail() {
   const id = enc(G.evDetailId);
-  const [schedules, checkpoints, items] = await Promise.all([
+  const [schedules, checkpoints, items, cons] = await Promise.all([
     apiFetch(`/api/events/${id}/schedules`),
     apiFetch(`/api/events/${id}/checkpoints`),
     apiFetch(`/api/events/${id}/items`),
+    apiFetch(`/api/events/${id}/consumables`),
   ]);
-  G.evD = { schedules: schedules || [], checkpoints: checkpoints || [], items: items || [] };
+  G.evD = { schedules: schedules || [], checkpoints: checkpoints || [], items: items || [], cons: cons || [] };
   renderEventDetail();
 }
 async function evChanged() {
@@ -2080,6 +2102,7 @@ async function evChanged() {
 const locLabel = id => G.locations.find(l => l.id === id)?.name || id || '';
 function itemLabel(i) {
   if (i.item_type === 'equipment') return G.equipment.find(e => e.id === i.item_id)?.name || i.item_id;
+  if (i.item_type === 'consumable') return G.consumables.find(c => c.id === i.item_id)?.name || i.item_id;
   return i.item_id;
 }
 function renderEventDetail() {
@@ -2108,7 +2131,9 @@ function renderEventDetail() {
       <div class="crud-row-name">${esc(itemLabel(i))}</div>
       <div class="crud-row-sub">${esc(i.item_id)}${i.item_type !== 'equipment' ? ' · 消耗品' : ''}${i.quantity > 1 ? ' × ' + esc(i.quantity) : ''}</div>
     </div>
-    <button class="crud-del-btn" onclick="deleteEventItem('${esc(i.id)}')">削除</button>
+    ${i.item_type === 'consumable' && (d.cons || []).some(x => x.consumable_id === i.item_id)
+      ? '<span class="ext-pill other">持ち出し済み</span>'
+      : `<button class="crud-del-btn" onclick="deleteEventItem('${esc(i.id)}')">削除</button>`}
   </div>`).join('') || '<div style="color:var(--muted);">持ち出し機材がありません</div>';
 
   document.getElementById('evDetailBody').innerHTML = `
@@ -2133,7 +2158,8 @@ function renderEventDetail() {
         </div>
       </div>
       ${items}
-    </div>`;
+    </div>
+    ${evConsCard()}`;
 }
 
 // CP名の自動命名: `M/D 時間帯 拠点名 出発|到着`（worker/src/routes/event-items.ts の cpAutoName と同じルール）
@@ -2308,6 +2334,122 @@ async function deleteCp(cid) {
   if (!confirm('このチェックポイントとチェック状態を削除しますか？')) return;
   if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/checkpoints/${enc(cid)}`, 'DELETE')) { showFlash('ng', '削除に失敗しました'); return; }
   await evChanged(); showFlash('ok', '削除しました');
+}
+
+// ===== 消耗品の持ち出しと精算（イベント詳細） =====
+const USAGE_LABEL = { single: '使い切り', multi: '数回使う', durable: '長く使う' };
+const csmOperator = () => document.getElementById('checkOperatorSel')?.value || '';
+async function csmApi(path, body) {
+  try {
+    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let data = null; try { data = await res.json(); } catch {}
+    return { ok: res.ok, status: res.status, data };
+  } catch { return { ok: false, status: 0, data: null }; }
+}
+function evConsCard() {
+  const rows = G.evD.cons || [];
+  const body = rows.map((r, i) => {
+    const st = r.settled;
+    const parts = [['使った', st.used], ['戻した', st.returned_new], ['使用済みで戻した', st.returned_used], ['捨てた', st.disposed], ['なくした', st.lost]]
+      .filter(x => x[1]).map(x => `${x[0]}${x[1]}`);
+    const stateTag = r.usage_type === 'multi' ? (r.state === 'used' ? ' · 使用済みを持ち出し' : ' · 新品を持ち出し') : '';
+    return `<div class="crud-row">
+      <div class="crud-row-info">
+        <div class="crud-row-name">${esc(r.name)} <span class="ext-pill other">${esc(USAGE_LABEL[r.usage_type] || '')}</span></div>
+        <div class="crud-row-sub">${esc(r.from_name)}から ${r.qty_out}${esc(r.unit)}${esc(stateTag)}${parts.length ? ' · ' + esc(parts.join('・')) : ''} ·
+          ${r.remaining > 0 ? `<b style="color:var(--warn);">未精算 ${r.remaining}</b>` : '精算済み'}</div>
+      </div>
+      ${r.remaining > 0 ? `<button class="crud-edit-btn" onclick="openSettleForm(${i})">精算</button><button class="crud-del-btn" onclick="openCarryBackForm(${i})">取消</button>` : ''}
+    </div>`;
+  }).join('') || '<div style="color:var(--muted);">消耗品の持ち出しはまだありません</div>';
+  return `<div class="card">
+    <div class="ev-head">
+      <div class="card-title" style="margin-bottom:0;">消耗品の持ち出し</div>
+      <div class="ev-btns"><button class="crud-add-btn" onclick="openCarryOutForm()">持ち出し追加</button></div>
+    </div>
+    <div class="crud-row-sub" style="margin:4px 0 8px;">持ち出すと、持ち出し元の拠点の在庫から引かれます。イベントのあとに「精算」で、使った数・戻す数・捨てた数を入力すると在庫に反映されます。</div>
+    ${body}
+  </div>`;
+}
+async function openCarryOutForm() {
+  if (!G.consumables.length) { showFlash('warn', '消耗品が登録されていません。管理画面から登録してください'); return; }
+  const stock = await apiFetch('/api/consumables/stock');
+  const tot = id => stock?.find(x => x.id === id);
+  const firstDep = (G.evD.checkpoints.find(c => c.direction === '発' && c.loc_id) || {}).loc_id || '';
+  openForm('消耗品の持ち出し', [
+    { key: 'consumable_id', label: '消耗品', type: 'select', required: true, value: G.consumables[0].id,
+      options: G.consumables.map(c => ({ v: c.id, t: `${c.name}${c.spec ? '（' + c.spec + '）' : ''} — ${USAGE_LABEL[c.usage_type] || ''}${c.stock_enabled ? '・全在庫' + (tot(c.id)?.total_all ?? 0) : '・在庫管理なし'}` })) },
+    { key: 'qty', label: '数量', type: 'number', required: true, value: '1' },
+    { key: 'from_loc', label: '持ち出し元の拠点（この拠点の在庫から引きます）', type: 'select', required: true, value: firstDep, options: opts(G.locations, 'id', 'name', '-- 選択 --') },
+    { key: 'state', label: '状態（「数回使う」ものだけ）', type: 'select', value: 'new', options: [{ v: 'new', t: '新品' }, { v: 'used', t: '使用済み' }] },
+  ], v => doCarryOut(v, false));
+}
+async function doCarryOut(v, force) {
+  const qty = Number(v.qty);
+  if (!Number.isInteger(qty) || qty < 1 || qty > 999999) { showFlash('ng', '数量は1以上の整数で入力してください'); return false; }
+  const r = await csmApi(`/api/consumables/${enc(v.consumable_id)}/carry-out`,
+    { event_id: G.evDetailId, from_loc: v.from_loc, qty, state: v.state, operator: csmOperator(), force });
+  if (r.status === 409 && r.data?.error === 'insufficient') {
+    if (!confirm(`在庫が足りません（${locLabel(v.from_loc)}の現在庫 ${r.data.available}）。0まで引いて持ち出しますか？`)) return false;
+    return doCarryOut(v, true);
+  }
+  if (!r.ok) { showFlash('ng', r.status === 400 ? '入力内容を確認してください' : '持ち出しに失敗しました'); return false; }
+  await evChanged();
+  showFlash(r.data.shortage ? 'warn' : 'ok', r.data.shortage ? `持ち出しました（在庫が${r.data.shortage}不足していました）` : '持ち出しました');
+}
+function openCarryBackForm(i) {
+  const r = G.evD.cons[i];
+  openForm(`持ち出しの取消: ${r.name}`, [
+    { key: 'qty', label: `取り消す数量（最大 ${r.remaining}）。持ち出し元の在庫に戻ります`, type: 'number', required: true, value: String(r.remaining) },
+  ], async v => {
+    const qty = Number(v.qty);
+    if (!Number.isInteger(qty) || qty < 1 || qty > r.remaining) { showFlash('ng', `数量は1〜${r.remaining}の整数で入力してください`); return false; }
+    const res = await csmApi(`/api/consumables/${enc(r.consumable_id)}/carry-back`,
+      { event_id: G.evDetailId, from_loc: r.from_loc, state: r.state, qty, operator: csmOperator() });
+    if (!res.ok) { showFlash('ng', '取消に失敗しました'); return false; }
+    await evChanged(); showFlash('ok', '取り消しました');
+  });
+}
+const SETTLE_KEYS = ['used', 'returned_new', 'returned_used', 'disposed', 'lost'];
+function settleTitle(r, vals) {
+  const sum = SETTLE_KEYS.reduce((t, k) => t + (k in vals ? Number(vals[k]) || 0 : 0), 0);
+  const el = document.getElementById('fmTitle');
+  el.textContent = `精算: ${r.name}（未精算 ${r.remaining} ／ 入力合計 ${sum}）`;
+  el.style.color = sum > r.remaining ? 'var(--ng)' : '';
+}
+function openSettleForm(i) {
+  const r = G.evD.cons[i], u = r.usage_type;
+  const num = (key, label) => ({ key, label, type: 'number', value: '0', onInput: vals => settleTitle(r, vals) });
+  const f = [];
+  if (u === 'single') f.push(num('used', '使った（消費）'));
+  f.push(num('returned_new', u === 'durable' ? '戻す' : '未使用で戻す'));
+  if (u === 'multi') f.push(num('returned_used', '使用済みで戻す'));
+  f.push(num('disposed', '捨てた'), num('lost', 'なくした'));
+  f.push({ key: 'return_loc', label: '戻し先の拠点', type: 'select', value: r.from_loc, options: opts(G.locations, 'id', 'name') });
+  f.push({ key: '_all', label: '残りをすべて戻す', type: 'link', onClick: () => {
+    const target = r.state === 'used' && u === 'multi' ? 'returned_used' : 'returned_new';
+    _fm.fields.forEach((x, idx) => {
+      if (SETTLE_KEYS.includes(x.key)) document.getElementById('fm_' + idx).value = x.key === target ? String(r.remaining) : '0';
+    });
+    settleTitle(r, readFormValues());
+  } });
+  openForm('', f, async v => {
+    const n = {};
+    for (const k of SETTLE_KEYS) {
+      if (!(k in v)) continue;
+      n[k] = Number(v[k] || 0);
+      if (!Number.isInteger(n[k]) || n[k] < 0) { showFlash('ng', '数量は0以上の整数で入力してください'); return false; }
+    }
+    const sum = Object.values(n).reduce((t, x) => t + x, 0);
+    if (sum <= 0) { showFlash('ng', '精算する数量を入力してください'); return false; }
+    if (sum > r.remaining) { showFlash('ng', `未精算（${r.remaining}）を超えています`); return false; }
+    const res = await csmApi(`/api/consumables/${enc(r.consumable_id)}/settle`,
+      { event_id: G.evDetailId, from_loc: r.from_loc, state: r.state, return_loc: v.return_loc, ...n, operator: csmOperator() });
+    if (!res.ok) { showFlash('ng', res.status === 400 ? '入力内容を確認してください（未精算を超えている可能性があります）' : '精算に失敗しました'); return false; }
+    document.getElementById('fmTitle').style.color = '';
+    await evChanged(); showFlash('ok', '精算しました');
+  });
+  settleTitle(r, readFormValues());
 }
 
 // 持ち出しリスト
