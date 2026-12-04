@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { AppType } from '../types';
 import { loadCp, buildMoveStatements } from '../lib/cp-effects';
 import { checkCpCompletion } from '../lib/notify';
+import { getVehicle, buildLoadStatements, type LoadResult } from '../lib/vehicle-load';
 
 export const equipmentRouter = new Hono<AppType>();
 
@@ -352,10 +353,13 @@ equipmentRouter.get('/:id/contents', async (c) => {
 equipmentRouter.post('/:id/container-check', async (c) => {
   const orgId = c.get('orgId') as string;
   const containerId = c.req.param('id');
-  const { event_id, checkpoint_id, operator } = await c.req.json<{
-    event_id: string; checkpoint_id: string; operator?: string;
+  const { event_id, checkpoint_id, operator, vehicle_id } = await c.req.json<{
+    event_id: string; checkpoint_id: string; operator?: string; vehicle_id?: string;
   }>();
   const db = c.env.DB;
+
+  const vehicle = vehicle_id ? await getVehicle(db, orgId, vehicle_id) : null;
+  if (vehicle_id && !vehicle) return c.json({ error: 'invalid vehicle' }, 400);
 
   const container = await db.prepare(
     'SELECT name, category FROM equipment WHERE id = ? AND org_id = ? AND archived_at IS NULL'
@@ -383,24 +387,43 @@ equipmentRouter.post('/:id/container-check', async (c) => {
   ).bind(orgId, event_id, 'equipment').all<{ id: string; item_id: string }>();
 
   const targets = eventItems.results.filter(ei => allIds.includes(ei.item_id ?? ''));
-  if (targets.length === 0) return c.json({ ok: true, checked: 0, container: container.name });
-
   const now = new Date().toISOString();
+  const cp = await loadCp(db, orgId, event_id, checkpoint_id);
+
+  // 積載先の車両が指定されていれば、発(または方向なし)のCPのときだけコンテナと中身を積載する
+  let loadStmts: D1PreparedStatement[] = [];
+  let loadInfo: LoadResult | undefined;
+  let loadSkipped: string | undefined;
+  if (vehicle && cp) {
+    if (cp.direction === '着') loadSkipped = 'arrival_cp';
+    else {
+      const { stmts, ...info } = await buildLoadStatements(db, orgId, vehicle, [containerId], operator || '', now);
+      loadStmts = stmts;
+      loadInfo = info;
+    }
+  }
+  const loadExtra = { ...(loadInfo ? { loaded: loadInfo } : {}), ...(loadSkipped ? { load_skipped: loadSkipped } : {}) };
+
+  if (targets.length === 0) {
+    if (loadStmts.length) await db.batch(loadStmts);
+    return c.json({ ok: true, checked: 0, container: container.name, ...loadExtra });
+  }
+
   const sql = `
     INSERT INTO check_status (org_id, event_id, event_item_id, checkpoint_id, checked, checked_at, operator)
     VALUES (?, ?, ?, ?, 1, ?, ?)
     ON CONFLICT(org_id, event_id, event_item_id, checkpoint_id) DO UPDATE SET
       checked = 1, checked_at = excluded.checked_at, operator = excluded.operator
   `;
-  const cp = await loadCp(db, orgId, event_id, checkpoint_id);
   const effects = await buildMoveStatements(db, orgId, cp, allIds, operator || '', now);
   await db.batch([
     ...targets.map(ei => db.prepare(sql).bind(orgId, event_id, ei.id, checkpoint_id, now, operator || '')),
     ...effects,
+    ...loadStmts,
   ]);
   checkCpCompletion(c, event_id, checkpoint_id);
 
-  return c.json({ ok: true, checked: targets.length, container: container.name });
+  return c.json({ ok: true, checked: targets.length, container: container.name, ...loadExtra });
 });
 
 // 一括現在地変更（棚卸）

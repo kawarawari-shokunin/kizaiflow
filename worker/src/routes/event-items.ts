@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { AppType } from '../types';
 import { loadCp, buildMoveStatements } from '../lib/cp-effects';
 import { checkCpCompletion } from '../lib/notify';
+import { getVehicle, buildLoadStatements, type LoadResult } from '../lib/vehicle-load';
 
 export const eventItemsRouter = new Hono<AppType>();
 
@@ -279,9 +280,12 @@ eventItemsRouter.delete('/:eventId/checkpoints/:cpId', async (c) => {
 eventItemsRouter.put('/:eventId/check', async (c) => {
   const orgId = c.get('orgId') as string;
   const eventId = c.req.param('eventId');
-  const { event_item_id, checkpoint_id, checked, operator } = await c.req.json<any>();
+  const { event_item_id, checkpoint_id, checked, operator, vehicle_id } = await c.req.json<any>();
   const db = c.env.DB;
   const now = new Date().toISOString();
+
+  const vehicle = vehicle_id ? await getVehicle(db, orgId, vehicle_id) : null;
+  if (vehicle_id && !vehicle) return c.json({ error: 'invalid vehicle' }, 400);
 
   const upsert = db.prepare(`
     INSERT INTO check_status (org_id, event_id, event_item_id, checkpoint_id, checked, checked_at, operator)
@@ -296,7 +300,7 @@ eventItemsRouter.put('/:eventId/check', async (c) => {
   if (!checked) {
     await upsert.run();
     checkCpCompletion(c, eventId, checkpoint_id);
-    return c.json({ ok: true });
+    return c.json({ ok: true, ...(vehicle ? { load_skipped: 'uncheck' } : {}) });
   }
 
   const item = await db.prepare(
@@ -306,10 +310,23 @@ eventItemsRouter.put('/:eventId/check', async (c) => {
     ? await loadCp(db, orgId, eventId, checkpoint_id) : null;
   const effects = cp && item?.item_id
     ? await buildMoveStatements(db, orgId, cp, [item.item_id], operator || '', now) : [];
-  await db.batch([upsert, ...effects]);
+
+  // 積載先の車両が指定されていれば、発(または方向なし)のCPのときだけ同じ往復で積載する
+  let loadStmts: D1PreparedStatement[] = [];
+  let loadInfo: LoadResult | undefined;
+  let loadSkipped: string | undefined;
+  if (vehicle && cp && item?.item_id) {
+    if (cp.direction === '着') loadSkipped = 'arrival_cp';
+    else {
+      const { stmts, ...info } = await buildLoadStatements(db, orgId, vehicle, [item.item_id], operator || '', now);
+      loadStmts = stmts;
+      loadInfo = info;
+    }
+  }
+  await db.batch([upsert, ...effects, ...loadStmts]);
   checkCpCompletion(c, eventId, checkpoint_id);
 
-  return c.json({ ok: true });
+  return c.json({ ok: true, ...(loadInfo ? { loaded: loadInfo } : {}), ...(loadSkipped ? { load_skipped: loadSkipped } : {}) });
 });
 
 // チェック状態一覧

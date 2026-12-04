@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppType } from '../types';
 import { notifyVehicle } from '../lib/notify';
+import { getVehicle, buildLoadStatements, buildUnloadStatements } from '../lib/vehicle-load';
 
 export const vehiclesRouter = new Hono<AppType>();
 
@@ -271,6 +272,45 @@ vehiclesRouter.get('/:locId/trips', async (c) => {
     ORDER BY t.id DESC LIMIT ?
   `).bind(orgId, locId, limit).all();
   return c.json(rows.results);
+});
+
+// 積載（CPなしの単発用）。コンテナは中身も一緒に積む
+vehiclesRouter.post('/:locId/load', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+  const body = await c.req.json<{ equipment_ids?: unknown; operator?: string }>().catch(() => ({} as any));
+  const ids = body.equipment_ids;
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 200 || ids.some(i => typeof i !== 'string')) {
+    return c.json({ error: 'equipment_ids must be 1-200 strings' }, 400);
+  }
+  const vehicle = await getVehicle(db, orgId, c.req.param('locId'));
+  if (!vehicle) return c.json({ error: 'invalid vehicle' }, 400);
+
+  const r = await buildLoadStatements(db, orgId, vehicle, ids as string[], body.operator || '', new Date().toISOString());
+  if (r.stmts.length) await db.batch(r.stmts);
+  return c.json({ ok: true, loaded: r.loaded, already: r.already, skipped: r.skipped });
+});
+
+// 降車: 積載中の機材を指定の拠点へ降ろす（equipment_ids 省略で全部）
+vehiclesRouter.post('/:locId/unload', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+  const body = await c.req.json<{ equipment_ids?: unknown; to_loc?: string; operator?: string }>().catch(() => ({} as any));
+  const ids = body.equipment_ids;
+  if (ids !== undefined && (!Array.isArray(ids) || ids.length > 500 || ids.some(i => typeof i !== 'string'))) {
+    return c.json({ error: 'equipment_ids must be an array of strings' }, 400);
+  }
+  const vehicle = await getVehicle(db, orgId, c.req.param('locId'));
+  if (!vehicle) return c.json({ error: 'invalid vehicle' }, 400);
+  const to = body.to_loc
+    ? await db.prepare('SELECT id, name FROM locations WHERE id = ? AND org_id = ? AND archived_at IS NULL')
+        .bind(body.to_loc, orgId).first<{ id: string; name: string }>()
+    : null;
+  if (!to || to.id === vehicle.id) return c.json({ error: 'invalid to_loc' }, 400);
+
+  const r = await buildUnloadStatements(db, orgId, vehicle, (ids as string[] | undefined) ?? null, to, body.operator || '', new Date().toISOString());
+  if (r.stmts.length) await db.batch(r.stmts);
+  return c.json({ ok: true, unloaded: r.unloaded, skipped: r.skipped });
 });
 
 // 車両のGPS位置をクリア（業務終了時）
