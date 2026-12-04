@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppType } from '../types';
 import { loadCp, buildMoveStatements } from '../lib/cp-effects';
+import { checkCpCompletion } from '../lib/notify';
 
 export const equipmentRouter = new Hono<AppType>();
 
@@ -397,6 +398,7 @@ equipmentRouter.post('/:id/container-check', async (c) => {
     ...targets.map(ei => db.prepare(sql).bind(orgId, event_id, ei.id, checkpoint_id, now, operator || '')),
     ...effects,
   ]);
+  checkCpCompletion(c, event_id, checkpoint_id);
 
   return c.json({ ok: true, checked: targets.length, container: container.name });
 });

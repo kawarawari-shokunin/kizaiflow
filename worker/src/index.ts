@@ -15,6 +15,7 @@ import { operatorsRouter } from './routes/operators';
 import { signageRouter } from './routes/signage';
 import { orgRouter } from './routes/org';
 import { getOrgId, checkPassword } from './middleware/auth';
+import { notifyRouter } from './routes/notify';
 import type { Env, AppType } from './types';
 
 const app = new Hono<AppType>();
@@ -51,6 +52,7 @@ app.route('/api/operators',   operatorsRouter);
 app.route('/api/signage',     signageRouter);
 app.route('/api/org',         orgRouter);
 app.route('/api/archive',     archiveRouter);
+app.route('/api/notify',      notifyRouter);
 app.route('/admin',          adminRouter);
 
 // ===== 初期データ一括取得 =====

@@ -302,3 +302,23 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   ts     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(org_id, ip, ts);
+
+-- ===== Discord通知 =====
+CREATE TABLE IF NOT EXISTS org_settings (
+  org_id TEXT PRIMARY KEY,
+  discord_webhook_url TEXT,
+  notify_vehicle INTEGER NOT NULL DEFAULT 1,     -- 出発・到着
+  notify_cp_complete INTEGER NOT NULL DEFAULT 1, -- CP全件完了
+  updated_at TEXT,
+  last_test_at TEXT
+);
+CREATE TABLE IF NOT EXISTS event_notify (
+  org_id TEXT NOT NULL, event_id TEXT NOT NULL,
+  discord_webhook_url TEXT,            -- NULL/空なら団体共通
+  enabled INTEGER NOT NULL DEFAULT 1,  -- 0でそのイベントは通知しない
+  PRIMARY KEY (org_id, event_id)
+);
+CREATE TABLE IF NOT EXISTS cp_notified (  -- CP完了を通知済みのCP（未完了に戻ると削除）
+  org_id TEXT NOT NULL, event_id TEXT NOT NULL, cp_id TEXT NOT NULL, notified_at TEXT NOT NULL,
+  PRIMARY KEY (org_id, event_id, cp_id)
+);

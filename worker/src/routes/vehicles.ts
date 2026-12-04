@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppType } from '../types';
+import { notifyVehicle } from '../lib/notify';
 
 export const vehiclesRouter = new Hono<AppType>();
 
@@ -249,6 +250,7 @@ vehiclesRouter.post('/:locId/events', async (c) => {
     `).bind(locId, orgId, lat, lng, operator, createMode, ts),
   ]);
 
+  notifyVehicle(c, { locId, event: body.event, lat, lng, operator, fromLoc, toLoc, arrivedLoc, ts });
   return c.json({ ok: true, ts });
 });
 

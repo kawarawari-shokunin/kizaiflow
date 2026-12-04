@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppType } from '../types';
 import { loadCp, buildMoveStatements } from '../lib/cp-effects';
+import { checkCpCompletion } from '../lib/notify';
 
 export const eventItemsRouter = new Hono<AppType>();
 
@@ -294,6 +295,7 @@ eventItemsRouter.put('/:eventId/check', async (c) => {
   // 取消(checked=false)では機材の現在地・状態を戻さない（以降の移動履歴と整合しなくなるため）
   if (!checked) {
     await upsert.run();
+    checkCpCompletion(c, eventId, checkpoint_id);
     return c.json({ ok: true });
   }
 
@@ -305,6 +307,7 @@ eventItemsRouter.put('/:eventId/check', async (c) => {
   const effects = cp && item?.item_id
     ? await buildMoveStatements(db, orgId, cp, [item.item_id], operator || '', now) : [];
   await db.batch([upsert, ...effects]);
+  checkCpCompletion(c, eventId, checkpoint_id);
 
   return c.json({ ok: true });
 });
