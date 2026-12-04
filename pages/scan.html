@@ -31,11 +31,15 @@ body { font-family: sans-serif; background: var(--bg); color: var(--text);
   background: var(--bg2); border-bottom: 1px solid var(--border);
   display: flex; align-items: stretch; height: 56px; flex-shrink: 0;
 }
-.sb-item { display: flex; flex-direction: column; justify-content: center;
+.sb-item { position: relative; display: flex; flex-direction: column; justify-content: center;
            padding: 0 14px; border-right: 1px solid var(--border); min-width: 0; flex: 1; }
 .sb-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
 .sb-val   { font-size: 14px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-val.none { color: #2a3a50; }
+.sb-prog { font-size: 9px; font-weight: bold; color: var(--blue); letter-spacing: 0; margin-left: 4px; }
+.sb-prog.done { color: var(--ok); }
+.sb-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--blue); transition: width .3s; }
+.sb-bar.done { background: var(--ok); }
 
 /* 結果エリア */
 #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -182,8 +186,9 @@ select {
     <span class="sb-val none" id="sbOperator">未選択</span>
   </div>
   <div class="sb-item">
-    <span class="sb-label">チェックポイント</span>
+    <span class="sb-label">CP<b class="sb-prog" id="sbProgTxt"></b></span>
     <span class="sb-val none" id="sbCheckpoint">未選択</span>
+    <span class="sb-bar" id="sbBar"></span>
   </div>
   <div class="sb-item" style="flex:0 0 auto; padding:0 12px; align-items:flex-end; justify-content:center;">
     <span class="sb-val" id="sbCount">0件</span>
@@ -383,6 +388,7 @@ async function handleEquipmentScan(eq, container) {
     showResult('ok', '📦', eq.name, `${res.checked}件 一括チェック`);
     addRecent(eq.name, 'ok', `${res.checked}件`);
     G.scanCount += res.checked;
+    bumpProgress(res.checked);
     updateStatusBar();
     return;
   }
@@ -408,6 +414,7 @@ async function handleEquipmentScan(eq, container) {
   showResult('ok', '✓', eq.name, G.cpName);
   addRecent(eq.name, 'ok', G.cpName);
   G.scanCount++;
+  bumpProgress(1);
   updateStatusBar();
 }
 
@@ -503,6 +510,30 @@ function renderRecent() {
   document.getElementById('recentList').innerHTML = html;
 }
 
+// ===== CP進捗（機材のみ。スキップ指定は分母から除外） =====
+let _prog = null, _progDeb = null;
+function renderProgress() {
+  const txt = document.getElementById('sbProgTxt'), bar = document.getElementById('sbBar');
+  if (!_prog || !_prog.total || !G.cpId) { txt.textContent = ''; txt.className = 'sb-prog'; bar.style.width = '0'; bar.className = 'sb-bar'; return; }
+  const complete = _prog.done >= _prog.total;
+  txt.textContent = complete ? '✓ 完了' : `${_prog.done}/${_prog.total}`;
+  txt.className = 'sb-prog' + (complete ? ' done' : '');
+  bar.style.width = Math.round(_prog.done / _prog.total * 100) + '%';
+  bar.className = 'sb-bar' + (complete ? ' done' : '');
+}
+async function refreshProgress() {
+  if (!G.eventId || !G.cpId) { _prog = null; renderProgress(); return; }
+  const key = G.eventId + '|' + G.cpId;
+  const r = await apiFetch(`/api/events/${encodeURIComponent(G.eventId)}/progress?cp=${encodeURIComponent(G.cpId)}`);
+  if (key !== G.eventId + '|' + G.cpId) return;
+  if (r) { _prog = r; renderProgress(); }
+}
+function bumpProgress(delta) {
+  if (_prog) { _prog.done = Math.min(_prog.total, Math.max(0, _prog.done + delta)); renderProgress(); }
+  clearTimeout(_progDeb); _progDeb = setTimeout(refreshProgress, 1000);
+}
+setInterval(() => { if (!document.hidden) refreshProgress(); }, 30000);
+
 // ===== ステータスバー =====
 function updateStatusBar() {
   document.getElementById('sbOperator').textContent  = G.operator  || '未選択';
@@ -510,6 +541,8 @@ function updateStatusBar() {
   document.getElementById('sbCheckpoint').textContent = G.cpName   || '未選択';
   document.getElementById('sbCheckpoint').className   = 'sb-val' + (G.cpName   ? '' : ' none');
   document.getElementById('sbCount').textContent = `${G.scanCount}件`;
+  if (!G.cpId) _prog = null;
+  renderProgress();
 }
 
 // ===== ボトムバー =====
@@ -587,9 +620,11 @@ async function renderCpList() {
 }
 function selectCp(id, name, direction) {
   G.cpId = id; G.cpName = name; G.cpDirection = direction;
+  _prog = null;
   updateStatusBar();
   renderBottomBar();
   closeSettings();
+  refreshProgress();
 }
 
 // ===== ユーティリティ =====

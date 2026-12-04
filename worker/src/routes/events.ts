@@ -118,6 +118,30 @@ eventsRouter.get('/ops/summary', async (c) => {
   });
 });
 
+// CPの進捗（機材のみ。スキップ指定のCPは分母から除外）
+eventsRouter.get('/:id/progress', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const eventId = c.req.param('id');
+  const cpId = c.req.query('cp') || '';
+  if (!cpId) return c.json({ error: 'cp required' }, 400);
+  const db = c.env.DB;
+
+  const [itemRes, chkRes] = await db.batch([
+    db.prepare(`SELECT id, skip_cps FROM event_items WHERE org_id = ? AND event_id = ? AND item_type = 'equipment'`).bind(orgId, eventId),
+    db.prepare('SELECT event_item_id FROM check_status WHERE org_id = ? AND event_id = ? AND checkpoint_id = ? AND checked = 1').bind(orgId, eventId, cpId),
+  ]);
+  const checked = new Set((chkRes.results as any[]).map(r => r.event_item_id));
+  let total = 0, done = 0;
+  for (const i of itemRes.results as any[]) {
+    let skips: string[] = [];
+    try { skips = i.skip_cps ? JSON.parse(i.skip_cps) : []; } catch { skips = []; }
+    if (skips.includes(cpId)) continue;
+    total++;
+    if (checked.has(i.id)) done++;
+  }
+  return c.json({ total, done });
+});
+
 // 詳細（日程・チェックポイント含む）
 eventsRouter.get('/:id', async (c) => {
   const orgId = c.get('orgId') as string;
