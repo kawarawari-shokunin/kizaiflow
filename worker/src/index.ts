@@ -125,6 +125,7 @@ import driverHtml  from '../../pages/driver.html';
 import signageHtml from '../../pages/signage.html';
 import driverSw       from '../../pages/driver-sw.js';
 import driverManifest from '../../pages/driver.webmanifest';
+import loginJs        from '../../pages/login.js';
 
 app.get('/',        (c) => c.html(indexHtml as string));
 app.get('/mobile',  (c) => c.html(mobileHtml as string));
@@ -132,6 +133,10 @@ app.get('/scan',    (c) => c.html(scanHtml as string));
 app.get('/driver',  (c) => c.html(driverHtml as string));
 app.get('/signage', (c) => c.html(signageHtml as string));
 app.get('/driver-sw.js', (c) => c.body(driverSw, 200, {
+  'Content-Type': 'application/javascript; charset=utf-8',
+  'Cache-Control': 'no-cache',
+}));
+app.get('/login.js', (c) => c.body(loginJs, 200, {
   'Content-Type': 'application/javascript; charset=utf-8',
   'Cache-Control': 'no-cache',
 }));

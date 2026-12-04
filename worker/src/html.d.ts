@@ -12,3 +12,8 @@ declare module '*/driver-sw.js' {
   const content: string;
   export default content;
 }
+
+declare module '*/login.js' {
+  const content: string;
+  export default content;
+}
