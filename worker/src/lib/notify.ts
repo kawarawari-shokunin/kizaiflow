@@ -23,6 +23,9 @@ export function maskWebhookUrl(url: string | null | undefined): string {
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
 export async function sendDiscord(url: string, embed: Embed): Promise<number> {
+  // 終了後にタイマーが残らないよう AbortSignal.timeout は使わない
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5000);
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -37,12 +40,15 @@ export async function sendDiscord(url: string, embed: Embed): Promise<number> {
           fields: (embed.fields || []).slice(0, 10).map(f => ({ name: clip(f.name, 256), value: clip(f.value || '-', 1000), inline: f.inline ?? true })),
         }],
       }),
-      signal: AbortSignal.timeout(5000),
+      signal: ctrl.signal,
     });
+    await res.body?.cancel();
     return res.status;
   } catch (e) {
     console.warn('discord send failed', String(e));
     return 0;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
