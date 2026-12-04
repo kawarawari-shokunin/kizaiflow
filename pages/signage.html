@@ -92,6 +92,8 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
 .pill-ok { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }
 .pill-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn); }
 .pill-danger { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
+.pill-loan { background: rgba(168,85,247,.15); color: #c084fc; border: 1px solid #c084fc; }
+.pill-other { background: rgba(148,163,184,.12); color: #94a3b8; border: 1px solid #64748b; }
 .log-ts { font-size: 13px; color: var(--muted); width: 52px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 
 .loc-side { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
@@ -286,6 +288,25 @@ const DEFAULT_CENTER = [38.26, 140.87];
 const G = { view: '', locId: '', locIds: [], eventId: '', ext: null, detail: null, init: null, signage: null, gps: [], timer: null,
             map: null, markers: new Map(), fitted: false,
             veh: null, isVeh: false, vdetail: null, vmap: null, vcur: null, vline: null, vlayer: null, vsig: '', vfitted: false };
+
+// 状態表示: 貸出中(紫) / 移動中(橙) / 在庫（別の場所）(青) / 在庫(緑) / その他(灰)
+let _eqIdx = null, _eqIdxSrc = null;
+function eqState(e) {
+  const list = G.init?.equipment || [];
+  if (_eqIdxSrc !== list) { _eqIdx = new Map(list.map(x => [x.id, x])); _eqIdxSrc = list; }
+  const f = _eqIdx.get(e.id) || {};
+  const status = e.status ?? f.status;
+  const home = e.home_loc ?? f.home_loc, cur = e.current_loc ?? f.current_loc;
+  const nm = id => (G.init?.locations || []).find(l => l.id === id)?.name || id;
+  if (status === '貸出中') return { pill: 'pill-loan', label: '貸出中', note: '' };
+  if (status === '移動中') return { pill: 'pill-warn', label: '移動中', note: '' };
+  if (status === '在庫') {
+    return home && cur && home !== cur
+      ? { pill: 'pill-blue', label: '在庫（別の場所）', note: `${nm(cur)}（常置: ${nm(home)}）` }
+      : { pill: 'pill-ok', label: '在庫', note: '' };
+  }
+  return { pill: 'pill-other', label: status || '不明', note: '' };
+}
 
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const $ = id => document.getElementById(id);
@@ -605,10 +626,11 @@ function renderVehDetail() {
 
   $('vEqCount').textContent = eq.length + '件';
   $('vEq').innerHTML = eq.map(e => {
-    const cls = e.inop ? 'pill-danger' : e.status === '在庫' ? 'pill-ok' : 'pill-warn';
+    const s = eqState(e);
     return `<div class="row"><div class="row-main"><div class="row-name">${esc(e.name)}</div>` +
-      `<div class="row-meta">${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}</div></div>` +
-      `<div class="pill ${cls}">${esc(e.inop ? '⚠ 故障' : (e.status || '不明'))}</div></div>`;
+      `<div class="row-meta">${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}${s.note ? ' · ' + esc(s.note) : ''}</div></div>` +
+      (e.inop ? '<div class="pill pill-danger">⚠ 故障</div>' : '') +
+      `<div class="pill ${s.pill}">${esc(s.label)}</div></div>`;
   }).join('') || '<div class="empty">積載中の機材なし</div>';
 
   $('vTrips').innerHTML = d.trips.map(t => {
@@ -701,12 +723,12 @@ function renderLoc() {
     .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ja'));
   $('locEqCount').textContent = eq.length + '件';
   $('locEq').innerHTML = eq.map(e => {
-    const cls = e.inop ? 'pill-danger' : e.status === '在庫' ? 'pill-ok' : 'pill-warn';
-    const txt = e.inop ? '⚠ 故障' : (e.status || '不明');
+    const s = eqState(e);
     return `<div class="row"><div class="row-main"><div class="row-name">${esc(e.name)}</div>` +
-      `<div class="row-meta">${esc(e.id)}${e.model_no ? ' · ' + esc(e.model_no) : ''}${e.note ? ' · ' + esc(e.note) : ''}</div></div>` +
+      `<div class="row-meta">${esc(e.id)}${e.model_no ? ' · ' + esc(e.model_no) : ''}${e.note ? ' · ' + esc(e.note) : ''}${s.note ? ' · ' + esc(s.note) : ''}</div></div>` +
       `<div class="pill pill-blue" style="opacity:.7;">${esc(e.category || '機材')}</div>` +
-      `<div class="pill ${cls}">${esc(txt)}</div></div>`;
+      (e.inop ? '<div class="pill pill-danger">⚠ 故障</div>' : '') +
+      `<div class="pill ${s.pill}">${esc(s.label)}</div></div>`;
   }).join('') || '<div class="empty">機材なし</div>';
 
   const inop = eq.filter(e => e.inop).length;

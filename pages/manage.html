@@ -74,6 +74,12 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; font-size: 13px; color: var(--muted); }
 .empty { color: var(--muted); padding: 10px 0; }
 
+.eq-pill { display:inline-block; font-size:11px; font-weight:normal; padding:2px 8px; border-radius:10px; margin-left:6px; vertical-align:middle; }
+.eq-pill.ok { background:var(--ok-bg); color:var(--ok); }
+.eq-pill.warn { background:var(--warn-bg); color:var(--warn); }
+.eq-pill.away { background:rgba(59,130,246,.16); color:var(--blue); }
+.eq-pill.loan { background:rgba(168,85,247,.16); color:#c084fc; }
+.eq-pill.other { background:rgba(148,163,184,.16); color:#94a3b8; }
 #eqModal, #locModal, #fmModal, #tplModal, #snpModal, #csmModal { display: none; position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,0.85);
   align-items: center; justify-content: center; overflow-y: auto; padding: 16px; }
 #eqModal.show, #locModal.show, #fmModal.show, #tplModal.show, #snpModal.show, #csmModal.show { display: flex; }
@@ -428,7 +434,12 @@ table.pv.log td.wrap { white-space: normal; min-width: 90px; }
     </div>
     <div class="crud-field">
       <label>現在拠点</label>
-      <select id="eqLoc"><option value="">-- 未設定 --</option></select>
+      <select id="eqLoc" onchange="onEqLocChange()"><option value="">-- 未設定 --</option></select>
+    </div>
+    <div class="crud-field">
+      <label>常置場所</label>
+      <select id="eqHome" onchange="_eqHomeDirty = true"><option value="">-- 未設定 --</option></select>
+      <div style="font-size:12px; color:var(--muted); margin-top:4px;">常置場所は返却先の目安です。現在拠点は移動やチェックで自動更新されます</div>
     </div>
     <div class="crud-field" style="flex-direction:row; align-items:center; gap:10px;">
       <input type="checkbox" id="eqInop" style="width:18px; height:18px; cursor:pointer;" />
@@ -641,6 +652,27 @@ function openPasswordForm(mode) {
 
 // ===== 機材（一覧・ページング） =====
 function locName(id) { return G.locations.find(l => l.id === id)?.name || id || '不明'; }
+// 状態表示: 貸出中(紫) / 移動中(橙) / 在庫（別の場所）(青) / 在庫(緑) / その他(灰)
+function eqState(e) {
+  const nm = id => G.locations.find(l => l.id === id)?.name || id;
+  const { status, home_loc: home, current_loc: cur } = e;
+  if (status === '貸出中') return { cls: 'loan', label: '貸出中', note: '' };
+  if (status === '移動中') return { cls: 'warn', label: '移動中', note: '' };
+  if (status === '在庫') {
+    return home && cur && home !== cur
+      ? { cls: 'away', label: '在庫（別の場所）', note: `${nm(cur)}（常置: ${nm(home)}）` }
+      : { cls: 'ok', label: '在庫', note: '' };
+  }
+  return { cls: 'other', label: status || '不明', note: '' };
+}
+const VEH_TYPES = ['vehicle', 'cart', '機材車', '台車'];
+let _eqHomeDirty = false;
+function onEqLocChange() {
+  if (_eqEditId || _eqHomeDirty) return;
+  const v = document.getElementById('eqLoc').value, home = document.getElementById('eqHome');
+  home.value = [...home.options].some(o => o.value === v) ? v : '';
+}
+
 function renderEq() {
   const sel = document.getElementById('eqCatFilter'), cur = sel.value;
   const cats = [...new Set(G.equipment.map(e => e.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
@@ -659,8 +691,8 @@ function renderEq() {
   document.getElementById('eqCount').textContent = `（${list.length}件${list.length !== G.equipment.length ? ' / 全' + G.equipment.length + '件' : ''}）`;
   document.getElementById('eqList').innerHTML = part.map(e => `<div class="crud-row">
       <div class="crud-row-info">
-        <div class="crud-row-name">${e.inop ? '<span style="color:var(--ng);">⚠ </span>' : ''}${esc(e.name)}</div>
-        <div class="crud-row-sub">${esc(e.id)} · ${esc(locName(e.current_loc))}${e.category ? ' · ' + esc(e.category) : ''}${e.model_no ? ' · ' + esc(e.model_no) : ''}</div>
+        <div class="crud-row-name">${e.inop ? '<span style="color:var(--ng);">⚠ </span>' : ''}${esc(e.name)}${(() => { const s = eqState(e); return `<span class="eq-pill ${s.cls}">${esc(s.label)}</span>`; })()}</div>
+        <div class="crud-row-sub">${esc(e.id)} · ${esc(eqState(e).note || locName(e.current_loc))}${e.category ? ' · ' + esc(e.category) : ''}${e.model_no ? ' · ' + esc(e.model_no) : ''}</div>
       </div>
       <button class="crud-edit-btn" onclick="openEqModal(G.equipment.find(x=>x.id==='${esc(e.id)}'))">編集</button>
       <button class="crud-del-btn" onclick="deleteEq('${esc(e.id)}')">削除</button>
@@ -742,6 +774,9 @@ function openEqModal(eq = null) {
 
   document.getElementById('eqLoc').innerHTML = '<option value="">-- 未設定 --</option>' +
     G.locations.map(l => `<option value="${esc(l.id)}"${eq?.current_loc === l.id ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
+  _eqHomeDirty = false;
+  document.getElementById('eqHome').innerHTML = '<option value="">-- 未設定 --</option>' +
+    G.locations.filter(l => !VEH_TYPES.includes(l.type)).map(l => `<option value="${esc(l.id)}"${eq?.home_loc === l.id ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
   onEqCategoryChange();
   document.getElementById('eqModal').classList.add('show');
 }
@@ -756,17 +791,20 @@ async function saveEq() {
     model_no:    document.getElementById('eqModel').value.trim(),
     barcode:     document.getElementById('eqBarcode').value.trim(),
     current_loc: document.getElementById('eqLoc').value,
+    home_loc:    document.getElementById('eqHome').value,
     inop:        document.getElementById('eqInop').checked,
     note:        document.getElementById('eqNote').value.trim(),
   };
   let newId = '';
   if (_eqEditId) {
+    // 現在拠点が変わっていないときは送らない（不要な「移動」ログを残さない）
+    if (body.current_loc === (G.equipment.find(e => e.id === _eqEditId)?.current_loc || '')) delete body.current_loc;
     const res = await apiFetch(`/api/equipment/${enc(_eqEditId)}`, 'PUT', body);
     if (!res) { showFlash('ng', '更新に失敗しました'); return; }
     const idx = G.equipment.findIndex(e => e.id === _eqEditId);
     if (idx >= 0) G.equipment[idx] = { ...G.equipment[idx], ...body };
   } else {
-    const payload = { ...body, home_loc: body.current_loc };
+    const payload = { ...body };
     if (body.category === 'ケーブル') {
       payload.cable_conn_a = document.getElementById('eqConnA').value;
       payload.cable_conn_b = document.getElementById('eqConnB').value;
@@ -775,7 +813,7 @@ async function saveEq() {
     const res = await apiFetch('/api/equipment', 'POST', payload);
     if (!res || !res.id) { showFlash('ng', '追加に失敗しました'); return; }
     newId = res.id;
-    G.equipment.push({ ...body, id: newId, home_loc: body.current_loc, status: '在庫', parent_id: '', barcode: body.barcode || newId });
+    G.equipment.push({ ...body, id: newId, home_loc: body.home_loc || body.current_loc, status: '在庫', parent_id: '', barcode: body.barcode || newId });
   }
   const wasEdit = !!_eqEditId;
   closeEqModal();
@@ -1718,8 +1756,8 @@ function analyzeEquipment() {
     }
     let created = parseDate(r.created_at);
     if (created === null) { badDate++; created = ''; }
-    const status = r.status === '移動中' ? '移動中' : '在庫';
-    if (r.status && r.status !== '在庫' && r.status !== '移動中') badStatus++;
+    const status = ['移動中', '貸出中'].includes(r.status) ? r.status : '在庫';
+    if (r.status && !['在庫', '移動中', '貸出中'].includes(r.status)) badStatus++;
     const inop = ['true', '1', 'yes', 'はい', '○'].includes(String(r.inop || '').toLowerCase());
     const ex = id ? existing.get(id) : null;
     // 登録日が秒単位で一致するなら送らず、既存のミリ秒付きの値を保つ
@@ -1730,7 +1768,7 @@ function analyzeEquipment() {
       model_no: r.model_no || '', home_loc: r.home_loc || '', current_loc: r.current_loc || '', status, note: r.note || '',
       inop, parent_id: r.parent_id || '', created_at: created });
   }
-  if (badStatus) warnings.push(`状態が「在庫」「移動中」以外の ${badStatus} 行は「在庫」として取り込みます`);
+  if (badStatus) warnings.push(`状態が「在庫」「移動中」「貸出中」以外の ${badStatus} 行は「在庫」として取り込みます`);
   if (badDate) warnings.push(`登録日を解釈できない ${badDate} 行は、取り込んだ日時になります`);
   const noIds = ok.filter(x => !x.id).length;
   if (noIds && keep) warnings.push(`IDが空の ${noIds} 行は自動発番します`);
