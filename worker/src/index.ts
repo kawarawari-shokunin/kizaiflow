@@ -134,6 +134,10 @@ import adminConsoleHtml from '../../pages/admin-console.html';
 import driverSw       from '../../pages/driver-sw.js';
 import driverManifest from '../../pages/driver.webmanifest';
 import loginJs        from '../../pages/login.js';
+import icon192        from '../../pages/icons/driver-192.png';
+import icon512        from '../../pages/icons/driver-512.png';
+import iconApple      from '../../pages/icons/apple-touch-icon.png';
+import iconFav        from '../../pages/icons/favicon.png';
 
 app.get('/',        (c) => c.html(indexHtml as string));
 app.get('/mobile',  (c) => c.html(mobileHtml as string));
@@ -150,6 +154,15 @@ app.get('/login.js', (c) => c.body(loginJs, 200, {
   'Content-Type': 'application/javascript; charset=utf-8',
   'Cache-Control': 'no-cache',
 }));
+const pngRoutes: Record<string, ArrayBuffer> = {
+  '/icons/driver-192.png': icon192,
+  '/icons/driver-512.png': icon512,
+  '/icons/apple-touch-icon.png': iconApple,
+  '/icons/favicon.png': iconFav,
+};
+for (const [path, png] of Object.entries(pngRoutes)) {
+  app.get(path, (c) => c.body(png, 200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' }));
+}
 app.get('/driver.webmanifest', (c) => c.body(driverManifest, 200, {
   'Content-Type': 'application/manifest+json; charset=utf-8',
 }));

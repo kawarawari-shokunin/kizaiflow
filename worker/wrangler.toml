@@ -8,6 +8,11 @@ type = "Text"
 globs = ["**/*.html", "**/driver-sw.js", "**/login.js", "**/*.webmanifest"]
 fallthrough = true
 
+[[rules]]
+type = "Data"
+globs = ["**/*.png"]
+fallthrough = true
+
 [[d1_databases]]
 binding = "DB"
 database_name = "kizaiflow-db"

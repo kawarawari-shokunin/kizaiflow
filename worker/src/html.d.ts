@@ -3,6 +3,11 @@ declare module '*.html' {
   export default content;
 }
 
+declare module '*.png' {
+  const content: ArrayBuffer;
+  export default content;
+}
+
 declare module '*.webmanifest' {
   const content: string;
   export default content;
