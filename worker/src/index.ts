@@ -11,7 +11,6 @@ import { logsRouter } from './routes/logs';
 import { adminRouter } from './routes/admin';
 import { vehiclesRouter } from './routes/vehicles';
 import { operatorsRouter } from './routes/operators';
-import { signageRouter } from './routes/signage';
 import { getOrgId, checkPassword } from './middleware/auth';
 import type { Env, AppType } from './types';
 
@@ -46,7 +45,6 @@ app.route('/api/snippets',    snippetsRouter);
 app.route('/api/logs',        logsRouter);
 app.route('/api/vehicles',    vehiclesRouter);
 app.route('/api/operators',   operatorsRouter);
-app.route('/api/signage',     signageRouter);
 app.route('/admin',          adminRouter);
 
 // ===== 初期データ一括取得 =====
@@ -122,13 +120,11 @@ import indexHtml   from '../../pages/index.html';
 import mobileHtml  from '../../pages/mobile.html';
 import scanHtml    from '../../pages/scan.html';
 import driverHtml  from '../../pages/driver.html';
-import signageHtml from '../../pages/signage.html';
 
 app.get('/',        (c) => c.html(indexHtml as string));
 app.get('/mobile',  (c) => c.html(mobileHtml as string));
 app.get('/scan',    (c) => c.html(scanHtml as string));
 app.get('/driver',  (c) => c.html(driverHtml as string));
-app.get('/signage', (c) => c.html(signageHtml as string));
 
 // ===== Cron: アーカイブ・削除処理 =====
 export default {
