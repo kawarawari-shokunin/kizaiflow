@@ -265,6 +265,23 @@ CREATE TABLE IF NOT EXISTS vehicle_events (
 );
 CREATE INDEX IF NOT EXISTS idx_vehicle_events_loc ON vehicle_events(org_id, loc_id, ts);
 
+-- 機材車の移動（出発地・行き先・実際の到着地を付与）。open=移動中 / done=到着済み / aborted=到着せず次の出発で打切り
+CREATE TABLE IF NOT EXISTS vehicle_trips (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  org_id      TEXT NOT NULL,
+  loc_id      TEXT NOT NULL,   -- 車両の拠点ID
+  from_loc    TEXT,            -- 出発地
+  to_loc      TEXT,            -- 予定の到着地（行き先）
+  arrived_loc TEXT,            -- 実際の到着地
+  status      TEXT NOT NULL DEFAULT 'open',
+  departed_at TEXT,
+  arrived_at  TEXT,
+  dep_lat     REAL, dep_lng REAL,
+  arr_lat     REAL, arr_lng REAL,
+  operator    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_vehicle_trips_loc ON vehicle_trips(org_id, loc_id, id);
+
 -- ===== ログイン試行（失敗の記録。直近10分8回でロック） =====
 CREATE TABLE IF NOT EXISTS login_attempts (
   org_id TEXT NOT NULL,

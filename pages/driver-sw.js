@@ -1,6 +1,6 @@
 // KizaiFlow Driver Service Worker
 // オフライン時にキャッシュからページを返す（GPS送信は失敗するが画面は維持）
-const CACHE = 'kizaiflow-driver-v4';
+const CACHE = 'kizaiflow-driver-v5';
 const PRECACHE = ['/driver', '/driver.webmanifest', '/login.js'];
 
 self.addEventListener('install', e => {

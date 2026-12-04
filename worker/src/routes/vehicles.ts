@@ -19,7 +19,32 @@ vehiclesRouter.get('/gps', async (c) => {
     WHERE g.org_id = ? AND l.archived_at IS NULL
     ORDER BY g.updated_at DESC
   `).bind(orgId).all();
-  return c.json(rows.results);
+
+  const [open, done] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT id, loc_id, from_loc, to_loc, departed_at FROM vehicle_trips
+       WHERE org_id = ? AND status = 'open' ORDER BY id`
+    ).bind(orgId).all<{ id: number; loc_id: string; from_loc: string | null; to_loc: string | null; departed_at: string | null }>(),
+    c.env.DB.prepare(
+      `SELECT t.loc_id, t.arrived_loc, t.arrived_at FROM vehicle_trips t
+       WHERE t.org_id = ? AND t.status = 'done'
+         AND t.id = (SELECT MAX(x.id) FROM vehicle_trips x
+                     WHERE x.org_id = t.org_id AND x.loc_id = t.loc_id AND x.status = 'done')`
+    ).bind(orgId).all<{ loc_id: string; arrived_loc: string | null; arrived_at: string | null }>(),
+  ]);
+  const openBy = new Map(open.results.map(t => [t.loc_id, t]));  // id昇順なので最新のopenが残る
+  const doneBy = new Map(done.results.map(t => [t.loc_id, t]));
+
+  return c.json(rows.results.map((r: any) => {
+    const t = openBy.get(r.loc_id);
+    const d = doneBy.get(r.loc_id);
+    return {
+      ...r,
+      trip: t ? { id: t.id, from_loc: t.from_loc, to_loc: t.to_loc, departed_at: t.departed_at } : null,
+      last_arrived_loc: d?.arrived_loc ?? null,
+      last_arrived_at: d?.arrived_at ?? null,
+    };
+  }));
 });
 
 // 車両のGPS位置を更新（Driverページから）
@@ -52,6 +77,7 @@ vehiclesRouter.post('/:locId/events', async (c) => {
   const locId = c.req.param('locId');
   const body = await c.req.json<{
     event?: string; lat?: unknown; lng?: unknown; accuracy?: unknown; operator?: string; mode?: string;
+    from_loc?: unknown; to_loc?: unknown; arrived_loc?: unknown;
   }>().catch(() => null);
   if (!body) return c.json({ error: 'invalid body' }, 400);
 
@@ -73,8 +99,51 @@ vehiclesRouter.post('/:locId/events', async (c) => {
   ).bind(locId, orgId).first();
   if (!loc) return c.json({ error: 'vehicle not found' }, 404);
 
+  // 出発地・行き先・到着地（任意）。空は未指定扱い、指定する場合は存在する拠点のみ
+  const pickLoc = (v: unknown): string | null | undefined =>
+    v === undefined || v === null || v === '' ? null : typeof v === 'string' ? v : undefined;
+  const fromLoc = pickLoc(body.from_loc), toLoc = pickLoc(body.to_loc), arrivedLoc = pickLoc(body.arrived_loc);
+  if (fromLoc === undefined || toLoc === undefined || arrivedLoc === undefined) {
+    return c.json({ error: 'invalid location id' }, 400);
+  }
+  const refIds = [...new Set([fromLoc, toLoc, arrivedLoc].filter((x): x is string => !!x))];
+  if (refIds.length) {
+    const found = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM locations WHERE org_id = ? AND archived_at IS NULL AND id IN (${refIds.map(() => '?').join(',')})`
+    ).bind(orgId, ...refIds).first<{ n: number }>();
+    if ((found?.n ?? 0) !== refIds.length) return c.json({ error: 'unknown location' }, 400);
+  }
+
   const ts = new Date().toISOString();
+  const tripStmts: D1PreparedStatement[] = [];
+  if (body.event === '出発') {
+    tripStmts.push(
+      c.env.DB.prepare(`UPDATE vehicle_trips SET status = 'aborted' WHERE org_id = ? AND loc_id = ? AND status = 'open'`)
+        .bind(orgId, locId),
+      c.env.DB.prepare(`
+        INSERT INTO vehicle_trips (org_id, loc_id, from_loc, to_loc, status, departed_at, dep_lat, dep_lng, operator)
+        VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?)
+      `).bind(orgId, locId, fromLoc, toLoc, ts, lat, lng, operator),
+    );
+  } else {
+    const open = await c.env.DB.prepare(
+      `SELECT id, to_loc FROM vehicle_trips WHERE org_id = ? AND loc_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1`
+    ).bind(orgId, locId).first<{ id: number; to_loc: string | null }>();
+    if (open) {
+      tripStmts.push(c.env.DB.prepare(`
+        UPDATE vehicle_trips SET status = 'done', arrived_loc = ?, arrived_at = ?, arr_lat = ?, arr_lng = ?
+        WHERE id = ? AND org_id = ?
+      `).bind(arrivedLoc ?? open.to_loc, ts, lat, lng, open.id, orgId));
+    } else {
+      tripStmts.push(c.env.DB.prepare(`
+        INSERT INTO vehicle_trips (org_id, loc_id, arrived_loc, status, arrived_at, arr_lat, arr_lng, operator)
+        VALUES (?, ?, ?, 'done', ?, ?, ?, ?)
+      `).bind(orgId, locId, arrivedLoc, ts, lat, lng, operator));
+    }
+  }
+
   await c.env.DB.batch([
+    ...tripStmts,
     c.env.DB.prepare(`
       INSERT INTO vehicle_events (org_id, loc_id, event, lat, lng, accuracy, operator, ts)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -91,6 +160,25 @@ vehiclesRouter.post('/:locId/events', async (c) => {
   ]);
 
   return c.json({ ok: true, ts });
+});
+
+// 車両の移動履歴（新しい順、拠点名付き）
+vehiclesRouter.get('/:locId/trips', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const locId = c.req.param('locId');
+  const n = Number(c.req.query('limit'));
+  const limit = Number.isFinite(n) && n >= 1 ? Math.min(Math.floor(n), 100) : 20;
+  const rows = await c.env.DB.prepare(`
+    SELECT t.id, t.from_loc, lf.name AS from_name, t.to_loc, lt.name AS to_name,
+           t.arrived_loc, la.name AS arrived_name, t.status, t.departed_at, t.arrived_at, t.operator
+    FROM vehicle_trips t
+    LEFT JOIN locations lf ON lf.id = t.from_loc    AND lf.org_id = t.org_id
+    LEFT JOIN locations lt ON lt.id = t.to_loc      AND lt.org_id = t.org_id
+    LEFT JOIN locations la ON la.id = t.arrived_loc AND la.org_id = t.org_id
+    WHERE t.org_id = ? AND t.loc_id = ?
+    ORDER BY t.id DESC LIMIT ?
+  `).bind(orgId, locId, limit).all();
+  return c.json(rows.results);
 });
 
 // 車両のGPS位置をクリア（業務終了時）

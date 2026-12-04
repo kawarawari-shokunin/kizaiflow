@@ -90,6 +90,28 @@ input:checked + .toggle-slider:before { transform: translateX(1.75rem); }
   cursor: pointer; margin-top: 0.5rem; min-height: 3.5rem;
 }
 
+
+.trip-band { margin-bottom: 0.75rem; padding: 0.7rem 0.8rem; border-radius: 0.5rem; background: #0f3460;
+             font-size: 0.9rem; line-height: 1.5; display: none; }
+.trip-band.show { display: block; }
+.trip-band.moving { border-left: 4px solid #e74c3c; }
+.trip-band.parked { border-left: 4px solid #2ecc71; }
+.trip-band small { color: #aaa; }
+.ev-log .route { color: #ccc; font-size: 0.75rem; }
+
+#tripDialog { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.75); display: none;
+              align-items: center; justify-content: center; padding: 1rem; }
+#tripDialog.show { display: flex; }
+#tripBox { background: #16213e; border-radius: 0.9rem; padding: 1.2rem 1.1rem; width: 100%; max-width: 26rem; }
+#tripBox h2 { font-size: 1.1rem; margin-bottom: 0.2rem; }
+#tripBox .td-sub { font-size: 0.8rem; color: #aaa; margin-bottom: 0.9rem; }
+#tripBox .td-btns { display: flex; gap: 0.6rem; margin-top: 0.9rem; }
+#tripBox .td-btns button { flex: 1; min-height: 3.2rem; border-radius: 0.6rem; font-size: 1rem; font-weight: bold;
+                           border: 2px solid; cursor: pointer; background: transparent; }
+#tripBox .td-cancel { color: #aaa; border-color: #445; }
+#tripBox .td-ok.dep { color: #e74c3c; border-color: #e74c3c; background: rgba(231,76,60,0.12); }
+#tripBox .td-ok.arr { color: #2ecc71; border-color: #2ecc71; background: rgba(46,204,113,0.12); }
+
 #loadMsg { text-align: center; padding: 3.75rem 1.25rem; color: #aaa; }
 #app { display: none; }
 </style>
@@ -123,6 +145,7 @@ input:checked + .toggle-slider:before { transform: translateX(1.75rem); }
 
 <div class="section">
   <label>📍 出発・到着（押した瞬間の位置を1回だけ送信）</label>
+  <div class="trip-band" id="tripBand"></div>
   <div class="ev-row">
     <button class="ev-btn dep" id="btnDepart" onclick="sendEvent('出発')" disabled>🚚 出発<small>位置を1回送信</small></button>
     <button class="ev-btn arr" id="btnArrive" onclick="sendEvent('到着')" disabled>📍 到着<small>位置を1回送信</small></button>
@@ -181,6 +204,23 @@ input:checked + .toggle-slider:before { transform: translateX(1.75rem); }
 
 </div>
 
+<div id="tripDialog" role="dialog" aria-modal="true">
+  <div id="tripBox">
+    <h2 id="tdTitle"></h2>
+    <div class="td-sub" id="tdSub">現在地を1回だけ記録します</div>
+    <div id="tdFromWrap">
+      <label>出発地</label>
+      <select id="tdFrom" data-prev=""></select>
+    </div>
+    <label id="tdToLabel">行き先（到着地）</label>
+    <select id="tdTo" data-prev=""></select>
+    <div class="td-btns">
+      <button type="button" class="td-cancel" onclick="closeTripDialog(null)">キャンセル</button>
+      <button type="button" class="td-ok" id="tdOk" onclick="submitTripDialog()">送信</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const API = '';
 const GPS_INTERVAL_MS = 60000;  // 1分
@@ -195,6 +235,7 @@ const G = {
   sendTimer: null,
   eventLog: [],
   eventBusy: false,
+  gps: [],
 };
 
 // ===== 初期化 =====
@@ -216,10 +257,17 @@ window.onload = async function() {
 
   populateSelects();
   restoreState();
+  refreshTrip();
+  setInterval(() => { if (!document.hidden) refreshTrip(); }, 60000);
+  setInterval(renderTripBand, 30000);
 
   // タブ復帰時に即送信（iOS対策）
   document.addEventListener('visibilitychange', onVisibilityChange);
 };
+
+const VEHICLE_TYPES = ['vehicle', 'cart', '機材車', '台車'];
+function isVehicleLoc(l) { return VEHICLE_TYPES.includes(l.type); }
+function vehicleTypeLabel(t) { return t === 'vehicle' ? '機材車' : t === 'cart' ? '台車' : t; }
 
 function populateSelects() {
   const evSel = document.getElementById('selEvent');
@@ -230,8 +278,8 @@ function populateSelects() {
 
   const vSel = document.getElementById('selVehicle');
   vSel.innerHTML = '<option value="">-- 車両・台車を選択 --</option>';
-  G.locations.filter(l => l.type === '機材車' || l.type === '台車').forEach(l => {
-    vSel.innerHTML += `<option value="${esc(l.id)}">${esc(l.type)}: ${esc(l.name)}</option>`;
+  G.locations.filter(isVehicleLoc).forEach(l => {
+    vSel.innerHTML += `<option value="${esc(l.id)}">${esc(vehicleTypeLabel(l.type))}: ${esc(l.name)}</option>`;
   });
 }
 
@@ -267,6 +315,7 @@ function saveState() {
 
 function onVehicleChange() {
   const hasVehicle = !!document.getElementById('selVehicle').value;
+  renderTripBand();
   document.getElementById('endBtn').style.display = hasVehicle ? '' : 'none';
   updateEventButtons();
   saveState();
@@ -473,10 +522,113 @@ function geoErrorHtml(err) {
   }
 }
 
+// ===== トリップ（出発地・行き先・到着地） =====
+function locName(id) { const l = G.locations.find(x => x.id === id); return l ? l.name : ''; }
+function fmtHm(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+}
+function fmtElapsed(iso) {
+  const m = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+  return m >= 60 ? `${Math.floor(m / 60)}時間${m % 60}分` : `${m}分`;
+}
+function currentVehicleRow() {
+  const id = document.getElementById('selVehicle').value;
+  return G.gps.find(r => r.loc_id === id) || null;
+}
+async function refreshTrip() {
+  const rows = await apiFetch('/api/vehicles/gps');
+  if (rows) G.gps = rows;
+  renderTripBand();
+}
+function renderTripBand() {
+  const el = document.getElementById('tripBand');
+  if (!document.getElementById('selVehicle').value) { el.className = 'trip-band'; el.innerHTML = ''; return; }
+  const row = currentVehicleRow();
+  const t = row && row.trip;
+  if (t) {
+    el.className = 'trip-band show moving';
+    el.innerHTML = `🚚 ${esc(locName(t.from_loc) || '出発地未指定')} → ${esc(locName(t.to_loc) || '行き先未指定')}` +
+      `<br><small>出発 ${esc(fmtHm(t.departed_at))}（${esc(fmtElapsed(t.departed_at))}経過）</small>`;
+  } else if (row && row.last_arrived_loc) {
+    el.className = 'trip-band show parked';
+    el.innerHTML = `🅿 停車中<br><small>最終到着: ${esc(locName(row.last_arrived_loc) || row.last_arrived_loc)} ${esc(fmtHm(row.last_arrived_at))}</small>`;
+  } else {
+    el.className = 'trip-band show parked';
+    el.innerHTML = '🅿 停車中<br><small>移動の記録はまだありません</small>';
+  }
+}
+
+function locOptionsHtml(selected) {
+  const rest = G.locations.filter(l => !isVehicleLoc(l));
+  const groups = [
+    ['拠点（部室・倉庫）', rest.filter(l => l.type === 'permanent' || l.type === 'storage')],
+    ['外部（会場・ホテルなど）', rest.filter(l => l.type === 'venue')],
+    ['その他', rest.filter(l => !['permanent', 'storage', 'venue'].includes(l.type))],
+  ];
+  let h = '<option value="">指定なし</option>';
+  for (const [label, list] of groups) {
+    if (!list.length) continue;
+    h += `<optgroup label="${esc(label)}">` +
+      list.map(l => `<option value="${esc(l.id)}"${l.id === selected ? ' selected' : ''}>${esc(l.name)}</option>`).join('') +
+      '</optgroup>';
+  }
+  return h + '<option value="__new__">＋ 外部拠点を新規追加…</option>';
+}
+function fillLocSelect(sel, value) {
+  sel.innerHTML = locOptionsHtml(value);
+  sel.value = value && G.locations.some(l => l.id === value) ? value : '';
+  sel.dataset.prev = sel.value;
+}
+async function onLocSelectChange(sel) {
+  if (sel.value !== '__new__') { sel.dataset.prev = sel.value; return; }
+  const prev = sel.dataset.prev || '';
+  const name = (prompt('新しい外部拠点の名前（会場・ホテルなど）') || '').trim();
+  if (!name) { sel.value = prev; return; }
+  const res = await apiFetch('/api/locations', 'POST', { name, type: 'venue' });
+  if (!res || !res.id) { alert('外部拠点を追加できませんでした。通信状態を確認してください。'); sel.value = prev; return; }
+  G.locations.push({ id: res.id, name, type: 'venue' });
+  const other = sel.id === 'tdFrom' ? document.getElementById('tdTo') : document.getElementById('tdFrom');
+  fillLocSelect(other, other.value === '__new__' ? '' : other.value);
+  fillLocSelect(sel, res.id);
+}
+
+function openTripDialog(kind) {
+  const row = currentVehicleRow();
+  const vehicleName = locName(document.getElementById('selVehicle').value);
+  const from = document.getElementById('tdFrom'), to = document.getElementById('tdTo');
+  const dep = kind === '出発';
+  document.getElementById('tdTitle').textContent = `${dep ? '🚚' : '📍'} ${kind}を送信しますか？`;
+  document.getElementById('tdSub').textContent = `${vehicleName}　現在地を1回だけ記録します`;
+  document.getElementById('tdFromWrap').style.display = dep ? '' : 'none';
+  document.getElementById('tdToLabel').textContent = dep ? '行き先（到着地）' : '到着地';
+  const ok = document.getElementById('tdOk');
+  ok.className = 'td-ok ' + (dep ? 'dep' : 'arr');
+  ok.textContent = `${kind}を送信`;
+  fillLocSelect(from, dep && row ? (row.last_arrived_loc || '') : '');
+  fillLocSelect(to, dep ? '' : ((row && row.trip && row.trip.to_loc) || ''));
+  from.onchange = () => onLocSelectChange(from);
+  to.onchange = () => onLocSelectChange(to);
+  G._tripKind = kind;
+  document.getElementById('tripDialog').classList.add('show');
+  return new Promise(resolve => { G._tripResolve = resolve; });
+}
+function closeTripDialog(result) {
+  document.getElementById('tripDialog').classList.remove('show');
+  if (G._tripResolve) { G._tripResolve(result); G._tripResolve = null; }
+}
+function submitTripDialog() {
+  const dep = G._tripKind === '出発';
+  const from = document.getElementById('tdFrom').value, to = document.getElementById('tdTo').value;
+  if (from === '__new__' || to === '__new__') return;
+  closeTripDialog(dep ? { from_loc: from || null, to_loc: to || null } : { arrived_loc: to || null });
+}
+
 async function sendEvent(kind) {
   const locId = document.getElementById('selVehicle').value;
   if (!locId || G.eventBusy) return;
-  if (!confirm(`${kind}を送信しますか？（現在地を1回だけ記録します）`)) return;
+  const place = await openTripDialog(kind);
+  if (!place) return;
 
   G.eventBusy = true;
   updateEventButtons();
@@ -492,18 +644,22 @@ async function sendEvent(kind) {
     const acc = pos.coords.accuracy;
     const ok = await apiFetch(`/api/vehicles/${encodeURIComponent(locId)}/events`, 'POST', {
       event: kind, lat: pos.coords.latitude, lng: pos.coords.longitude,
-      accuracy: acc, operator, mode,
+      accuracy: acc, operator, mode, ...place,
     });
 
     const now = new Date();
     const hm = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
     if (!ok) { showEvMsg('err', `${kind}の送信に失敗しました（${hm}）。通信状態を確認してもう一度お試しください。`); return; }
 
-    showEvMsg('ok', `${kind}を送信しました ${hm}（精度±${Math.round(acc)}m）`);
-    G.eventLog.unshift({ kind, hm, acc: Math.round(acc) });
+    const route = kind === '出発'
+      ? [locName(place.from_loc) || '出発地未指定', locName(place.to_loc) || '行き先未指定'].join(' → ')
+      : (locName(place.arrived_loc) ? `→ ${locName(place.arrived_loc)}` : '');
+    showEvMsg('ok', `${kind}を送信しました ${hm}（精度±${Math.round(acc)}m）` + (route ? `<br>${esc(route)}` : ''));
+    G.eventLog.unshift({ kind, hm, acc: Math.round(acc), route });
     G.eventLog = G.eventLog.slice(0, 5);
     try { localStorage.setItem('driver_events', JSON.stringify(G.eventLog)); } catch {}
     renderEventLog();
+    refreshTrip();
   } finally {
     G.eventBusy = false;
     updateEventButtons();
@@ -515,7 +671,7 @@ function renderEventLog() {
     try { G.eventLog = JSON.parse(localStorage.getItem('driver_events') || '[]'); } catch { G.eventLog = []; }
   }
   document.getElementById('evLog').innerHTML = G.eventLog.map(e =>
-    `<div><span class="${e.kind === '出発' ? 'dep' : 'arr'}">${esc(e.kind)}</span><span>${esc(e.hm)}　±${esc(e.acc)}m</span></div>`
+    `<div><span class="${e.kind === '出発' ? 'dep' : 'arr'}">${esc(e.kind)}${e.route ? ` <span class="route">${esc(e.route)}</span>` : ''}</span><span>${esc(e.hm)}　±${esc(e.acc)}m</span></div>`
   ).join('');
 }
 
