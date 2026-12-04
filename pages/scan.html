@@ -183,6 +183,28 @@ select {
 .ds-type.in   { background: var(--ok-bg);   color: var(--ok); }
 .ds-type.load { background: rgba(59,130,246,0.2); color: var(--blue); }
 
+
+/* 消耗品: 数量ダイアログ・取消バー・モードバッジ */
+#qtyDialog { display: none; position: fixed; inset: 0; z-index: 250; background: rgba(0,0,0,0.85); align-items: center; justify-content: center; }
+#qtyDialog.show { display: flex; }
+#qtyBox { background: var(--bg2); border: 2px solid var(--blue); border-radius: 16px; padding: 22px 20px; max-width: 380px; width: 92%; }
+.qd-title { font-size: 16px; font-weight: bold; color: var(--blue); margin-bottom: 6px; }
+.qd-name { font-size: 20px; font-weight: bold; word-break: break-all; }
+.qd-sub, .qd-stock { font-size: 13px; color: var(--muted); margin-top: 2px; min-height: 16px; }
+.qd-row { display: flex; gap: 8px; margin: 14px 0 8px; }
+.qd-row button { width: 64px; min-height: 60px; border: 1px solid var(--border); background: var(--bg3); color: var(--text); font-size: 26px; border-radius: 10px; cursor: pointer; }
+.qd-row input { flex: 1; min-width: 0; text-align: center; font-size: 28px; font-weight: bold; background: var(--bg3); color: var(--text); border: 1px solid var(--border); border-radius: 10px; }
+#qdStateRow { margin: 6px 0; font-size: 14px; }
+#qdStateFixed { color: var(--muted); }
+.qd-err { color: var(--ng); font-size: 13px; min-height: 18px; margin: 4px 0; }
+.qd-btns { display: flex; gap: 10px; }
+.qd-btns button { flex: 1; padding: 16px; border: none; border-radius: 10px; font-size: 16px; font-weight: bold; min-height: 56px; cursor: pointer; }
+.qd-cancel { background: var(--bg3); color: var(--muted); border: 1px solid var(--border) !important; }
+.qd-ok { background: var(--blue); color: #fff; }
+#undoBar { display: none; position: fixed; left: 12px; right: 12px; bottom: 84px; z-index: 120; align-items: center; justify-content: center;
+           padding: 14px; border-radius: 12px; background: #7c2d12; color: #fed7aa; font-weight: bold; border: 1px solid #ea580c; cursor: pointer; }
+.ds-type.cons { background: rgba(168,85,247,0.2); color: #c084fc; }
+
 /* 業務開始 */
 #startOverlay { display: none; position: fixed; inset: 0; z-index: 300; background: var(--bg); flex-direction: column; }
 #startOverlay.show { display: flex; }
@@ -194,6 +216,7 @@ select {
 .req { color: var(--ng); }
 .invalid { outline: 2px solid var(--ng); outline-offset: 4px; border-radius: 10px; }
 .two-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.three-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .cp-chip { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 8px;
            border: 2px solid var(--border); font-weight: bold; }
 .cp-chip button { background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
@@ -293,6 +316,25 @@ select {
   </div>
 </div>
 
+<!-- 消耗品: 数量ダイアログ・取消バー -->
+<div id="qtyDialog">
+  <div id="qtyBox">
+    <div class="qd-title" id="qdTitle"></div>
+    <div class="qd-name" id="qdName"></div>
+    <div class="qd-sub" id="qdSub"></div>
+    <div class="qd-stock" id="qdStock"></div>
+    <div class="qd-row">
+      <button onclick="qtyStep(-1)">−</button>
+      <input id="qdQty" type="number" inputmode="numeric" min="1" step="1" value="1">
+      <button onclick="qtyStep(1)">＋</button>
+    </div>
+    <div id="qdStateRow"><select id="qdState"><option value="new">新品</option><option value="used">使用済み</option></select><span id="qdStateFixed"></span></div>
+    <div class="qd-err" id="qdErr"></div>
+    <div class="qd-btns"><button class="qd-cancel" onclick="qtyCancel()">キャンセル</button><button class="qd-ok" onclick="qtyOk()">確定</button></div>
+  </div>
+</div>
+<div id="undoBar" onclick="consUndo()"><span id="undoText"></span></div>
+
 <!-- 設定オーバーレイ -->
 <div id="settingsOverlay">
   <div class="settings-header">
@@ -329,6 +371,8 @@ const G = {
   vehicleName: '',
   homeLocId: '',
   homeLocName: '',
+  cmode: '',
+  cmoveTo: '',
   simpleType: '出',
   started: false,
   _arrNoticed: false,
@@ -367,6 +411,7 @@ function setupHidScanner() {
     if (document.getElementById('unpackDialog').classList.contains('show')) return;
     if (document.getElementById('inopDialog').classList.contains('show')) return;
     if (document.getElementById('startOverlay').classList.contains('show')) return;
+    if (qtyOpen()) return;
 
     const now = Date.now();
     if (e.key === 'Enter') {
@@ -390,6 +435,8 @@ function setupHidScanner() {
 // ===== スキャン処理 =====
 async function handleScan(barcode) {
   if (!barcode || document.getElementById('startOverlay').classList.contains('show')) return;
+  if (qtyOpen()) return;
+  consClearUndo();
 
   const result = await apiFetch(`/api/scan/${encodeURIComponent(barcode)}`);
   if (!result || result.type === 'unknown') {
@@ -403,11 +450,12 @@ async function handleScan(barcode) {
     // 拠点スキャン（将来: 現在地更新など）
     showResult('ok', '📍', result.data.name, result.data.type);
   } else if (result.type === 'consumable') {
-    showResult('ok', '📦', result.data.name, '消耗品');
+    await handleConsumableScan(result.data);
   }
 }
 
 async function handleEquipmentScan(eq, container) {
+  if (G.cmode) { showResult('warn', '🧴', eq.name, '消耗品モードです（機材は単発・イベントのモードで扱います）'); return; }
   // 故障チェック
   if (eq.inop) {
     await showInopDialog(eq);
@@ -662,6 +710,7 @@ function renderDevStrip() {
   h.textContent = G.homeLocId ? `端末の拠点: ${G.homeLocName}` : '端末の拠点: 未設定';
   h.className = 'ds-home' + (G.homeLocId ? '' : ' none');
   const t = document.getElementById('dsType');
+  if (G.cmode) { t.style.display = ''; t.textContent = consBadge(); t.className = 'ds-type cons'; return; }
   t.style.display = G.eventId ? 'none' : '';
   t.textContent = G.simpleType === '出' ? '📤 出（貸出）' : G.simpleType === '納' ? '📥 納（返却）' : '🚚 積載';
   t.className = 'ds-type ' + (G.simpleType === '出' ? 'out' : G.simpleType === '納' ? 'in' : 'load');
@@ -729,6 +778,7 @@ function openSettings(section) {
       <div class="op-grid" id="simpleTypeRow"></div>`;
     renderSimpleType();
   }
+  if (section === 'home' && G.cmode) body.insertAdjacentHTML('beforeend', consSettingsHtml());
   body.insertAdjacentHTML('beforeend', '<div class="end-work"><button class="end-btn" onclick="endWork()">業務終了（作業者と積載先を解除）</button></div>');
 
   overlay.classList.add('show');
@@ -787,7 +837,7 @@ function saveStart() {
   if (!G.started) return;
   try {
     localStorage.setItem(START_KEY, JSON.stringify({
-      operator: G.operator, homeLocId: G.homeLocId, mode: G.eventId ? 'event' : 'simple',
+      operator: G.operator, homeLocId: G.homeLocId, mode: G.cmode ? 'cons' : G.eventId ? 'event' : 'simple', cmode: G.cmode,
       eventId: G.eventId, cpId: G.cpId, cpName: G.cpName, cpDirection: G.cpDirection,
       simpleType: G.simpleType === '積載' ? '出' : G.simpleType,
     }));
@@ -795,8 +845,8 @@ function saveStart() {
 }
 function draftFromSaved() {
   const v = loadSavedStart() || {};
-  const d = { operator: '', homeLocId: '', mode: v.mode === 'simple' ? 'simple' : 'event', eventId: '', cpId: '', cpName: '', cpDirection: '',
-              simpleType: v.simpleType === '納' ? '納' : '出', vehicleId: '', cps: null, invalid: [], hasSaved: !!loadSavedStart() };
+  const d = { operator: '', homeLocId: '', mode: v.mode === 'simple' ? 'simple' : v.mode === 'cons' ? 'cons' : 'event', eventId: '', cpId: '', cpName: '', cpDirection: '',
+              simpleType: v.simpleType === '納' ? '納' : '出', cmode: CONS_ACTIONS[v.cmode] ? v.cmode : 'in', cmoveTo: '', vehicleId: '', cps: null, invalid: [], hasSaved: !!loadSavedStart() };
   if (G.operators.some(o => o.name === v.operator)) d.operator = v.operator;
   if (homeLocList().some(l => l.id === v.homeLocId)) d.homeLocId = v.homeLocId;
   if (G.events.some(e => e.id === v.eventId && !e.archived_at)) {
@@ -851,6 +901,8 @@ function renderStart() {
         <button class="op-btn ${S.vehicleId ? '' : 'active'}" onclick="startPick('veh', -1)">なし</button>
         ${veh.map((v, i) => `<button class="op-btn ${v.id === S.vehicleId ? 'active' : ''}" onclick="startPick('veh', ${i})">🚚 ${esc(v.name)}</button>`).join('')}
       </div>` : ''}`;
+  } else if (S.mode === 'cons') {
+    modeHtml = consStartHtml(inv('cto').trim());
   } else {
     modeHtml = `
       <div class="sect-label">単発の種別</div>
@@ -863,16 +915,17 @@ function renderStart() {
   document.getElementById('startBody').innerHTML = `
     <div class="sect-label">作業者 <span class="req">*</span></div>
     <div class="op-grid${inv('op')}">${ops || '<div style="color:var(--muted);">作業者が未登録です</div>'}</div>
-    <div class="sect-label">この端末の拠点${S.mode === 'simple' && S.simpleType === '納' ? ' <span class="req">*</span>' : ''}（納の戻り先）</div>
+    <div class="sect-label">この端末の拠点${(S.mode === 'simple' && S.simpleType === '納') || S.mode === 'cons' ? ' <span class="req">*</span>' : ''}（納の戻り先・消耗品の在庫の拠点）</div>
     <div class="${inv('home').trim()}">
       <select onchange="startPick('home', this.value)">
         <option value="">-- 未設定 --</option>${homes}
       </select>
     </div>
     <div class="sect-label">モード</div>
-    <div class="two-grid">
+    <div class="three-grid">
       <button class="op-btn ${S.mode === 'event' ? 'active' : ''}" onclick="startPick('mode', 'event')">📋 イベント</button>
       <button class="op-btn ${S.mode === 'simple' ? 'active' : ''}" onclick="startPick('mode', 'simple')">📦 単発</button>
+      <button class="op-btn ${S.mode === 'cons' ? 'active' : ''}" onclick="startPick('mode', 'cons')">🧴 消耗品</button>
     </div>
     ${modeHtml}`;
 }
@@ -888,6 +941,8 @@ function startPick(kind, v) {
   else if (kind === 'home') S.homeLocId = v === '' ? '' : homeLocList()[Number(v)].id;
   else if (kind === 'mode') { S.mode = v; }
   else if (kind === 'type') S.simpleType = v;
+  else if (kind === 'cons') S.cmode = v;
+  else if (kind === 'cmoveto') S.cmoveTo = v;
   else if (kind === 'veh') S.vehicleId = v < 0 ? '' : vehicleList()[v].id;
   else if (kind === 'event') {
     S.eventId = v; S.cpId = ''; S.cpName = ''; S.cpDirection = ''; S.cps = null;
@@ -896,7 +951,7 @@ function startPick(kind, v) {
     const cp = S.cps[v]; S.cpId = cp.id; S.cpName = cp.name; S.cpDirection = cp.direction;
   }
   if (kind !== 'event' && S.mode === 'event' && S.eventId && !S.cps && !S.cpId) { startLoadCps(); return; }
-  S.invalid = S.invalid.filter(k => !(k === 'op' && S.operator) && !(k === 'event' && S.eventId) && !(k === 'cp' && S.cpId) && !(k === 'home' && S.homeLocId));
+  S.invalid = S.invalid.filter(k => !(k === 'op' && S.operator) && !(k === 'event' && S.eventId) && !(k === 'cp' && S.cpId) && !(k === 'home' && S.homeLocId) && !(k === 'cto' && S.cmoveTo));
   renderStart();
 }
 async function startFromSaved() {
@@ -914,6 +969,9 @@ function startGo() {
   if (S.mode === 'event') {
     if (!S.eventId) bad.push('event');
     else if (!S.cpId) bad.push('cp');
+  } else if (S.mode === 'cons') {
+    if (!S.homeLocId) bad.push('home');
+    if (S.cmode === 'move' && (!S.cmoveTo || S.cmoveTo === S.homeLocId)) bad.push('cto');
   } else if (S.simpleType === '納' && !S.homeLocId) bad.push('home');
   if (bad.length) {
     S.invalid = bad; renderStart();
@@ -924,6 +982,7 @@ function startGo() {
   G.homeLocId = S.homeLocId;
   G.homeLocName = homeLocList().find(l => l.id === S.homeLocId)?.name || '';
   G.simpleType = S.simpleType;
+  G.cmode = S.mode === 'cons' ? S.cmode : ''; G.cmoveTo = S.mode === 'cons' && S.cmode === 'move' ? S.cmoveTo : '';
   if (S.mode === 'event') {
     G.eventId = S.eventId; G.eventName = G.events.find(e => e.id === S.eventId)?.name || '';
     G.cpId = S.cpId; G.cpName = S.cpName; G.cpDirection = S.cpDirection;
@@ -968,6 +1027,7 @@ function selectOperator(name) {
   closeSettings();
 }
 async function selectEvent(eventId) {
+  if (eventId) { G.cmode = ''; G.cmoveTo = ''; }
   G.eventId   = eventId;
   G.eventName = G.events.find(e => e.id === eventId)?.name || '';
   G.cpId = ''; G.cpName = ''; G.cpDirection = ''; G._arrNoticed = false;
@@ -1001,6 +1061,238 @@ function selectCp(id, name, direction) {
   closeSettings();
   refreshProgress();
 }
+
+// ===== 消耗品（端末の拠点の在庫を動かす／イベントへ持ち出す） =====
+const CONS_ACTIONS = { in: '入庫', use: '使用', dispose: '廃棄', move: '移動' };
+const CONS_ICON = { in: '📥', use: '🔧', dispose: '🗑', move: '↔' };
+function locNameOf(id) { return (G.locations || []).find(l => l.id === id)?.name || ''; }
+function consBadge() { return `🧴 ${CONS_ACTIONS[G.cmode]}` + (G.cmode === 'move' ? ` → ${locNameOf(G.cmoveTo) || '未設定'}` : ''); }
+async function consCall(path, method, body) {
+  try {
+    const res = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    let data = null; try { data = await res.json(); } catch {}
+    return { ok: res.ok, status: res.status, data };
+  } catch { return { ok: false, status: 0, data: null }; }
+}
+function consErr(r) {
+  const e = r.data && r.data.error;
+  if (r.status === 0) return '通信に失敗しました';
+  if (r.status === 404) return '消耗品が見つかりません（削除された可能性があります）';
+  if (e === 'stock not managed') return '在庫管理なしの消耗品です（管理画面で「在庫管理する」にしてください）';
+  if (e === 'use not applicable') return '長く使う消耗品は「使用」できません';
+  if (e === 'event not found') return 'このイベントには持ち出せません（終了済みなど）';
+  if (e === 'invalid loc' || e === 'invalid from_loc' || e === 'invalid to_loc') return '拠点の設定が正しくありません';
+  if (e === 'exceeds remaining') return '取り消せる数量を超えています';
+  return `エラーが発生しました（${r.status}）`;
+}
+async function consStock(c) {
+  const r = await consCall(`/api/consumables/stock?loc=${encodeURIComponent(G.homeLocId)}`, 'GET');
+  if (!r.ok || !Array.isArray(r.data)) return null;
+  const it = r.data.find(x => x.id === c.id);
+  const row = it && it.by_loc[0];
+  return { total_all: it ? it.total_all : 0, quantity: row ? row.quantity : 0, qty_new: row ? row.qty_new : 0, qty_used: row ? row.qty_used : 0 };
+}
+function consStockText(c, s) {
+  if (!s) return '';
+  return c.usage_type === 'multi'
+    ? `${G.homeLocName}の在庫: 新品 ${s.qty_new} / 使用済み ${s.qty_used}`
+    : `${G.homeLocName}の在庫: ${s.quantity}${c.unit || ''}`;
+}
+function consSub(c) { return [c.spec, c.unit].filter(Boolean).join(' · '); }
+
+// --- 数量ダイアログ ---
+let _qtyPending = null;
+function qtyOpen() { return document.getElementById('qtyDialog').classList.contains('show'); }
+function qdErr(msg) { document.getElementById('qdErr').textContent = msg; }
+function askQty(cfg) {
+  return new Promise(resolve => {
+    _qtyPending = { resolve, cfg };
+    document.getElementById('qdTitle').textContent = cfg.title;
+    document.getElementById('qdName').textContent = cfg.c.name;
+    document.getElementById('qdSub').textContent = consSub(cfg.c);
+    document.getElementById('qdStock').textContent = '';
+    qdErr('');
+    const row = document.getElementById('qdStateRow');
+    row.style.display = cfg.state === 'none' ? 'none' : '';
+    document.getElementById('qdState').style.display = cfg.state === 'select' ? '' : 'none';
+    document.getElementById('qdStateFixed').style.display = cfg.state === 'fixed' ? '' : 'none';
+    document.getElementById('qdStateFixed').textContent = cfg.fixedText || '';
+    document.getElementById('qdState').value = cfg.stateDefault || 'new';
+    const q = document.getElementById('qdQty');
+    q.value = 1;
+    document.getElementById('qtyDialog').classList.add('show');
+    q.focus(); q.select();
+    if (cfg.stockPromise) cfg.stockPromise.then(s => {
+      if (_qtyPending && _qtyPending.cfg === cfg) document.getElementById('qdStock').textContent = consStockText(cfg.c, s);
+    });
+  });
+}
+function qtyStep(d) {
+  const q = document.getElementById('qdQty');
+  q.value = Math.max(1, (parseInt(q.value, 10) || 0) + d);
+}
+function qtyClose(ans) {
+  document.getElementById('qtyDialog').classList.remove('show');
+  const p = _qtyPending; _qtyPending = null;
+  if (p) p.resolve(ans);
+}
+function qtyOk() {
+  if (!_qtyPending) return;
+  const cfg = _qtyPending.cfg;
+  const v = Number(document.getElementById('qdQty').value);
+  if (!Number.isInteger(v) || v < 1) { qdErr('数量は1以上の整数で入力してください'); return; }
+  if (v > 9999) { qdErr('数量が大きすぎます（バーコードが入力された可能性があります）'); document.getElementById('qdQty').select(); return; }
+  const state = cfg.state === 'select' ? document.getElementById('qdState').value : cfg.state === 'fixed' ? (cfg.stateDefault || 'new') : '';
+  qtyClose({ qty: v, state });
+}
+function qtyCancel() { qtyClose(null); }
+document.addEventListener('keydown', (e) => {
+  if (!qtyOpen()) return;
+  if (e.key === 'Escape') { e.preventDefault(); qtyCancel(); }
+  else if (e.key === 'Enter' && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); qtyOk(); }
+});
+
+// --- 取り消し（持ち出しの直後だけ） ---
+let _undo = null, _undoTimer = null;
+function consShowUndo(u) {
+  _undo = u;
+  document.getElementById('undoText').textContent = `↩ 取り消す: ${u.name} ×${u.qty}`;
+  document.getElementById('undoBar').style.display = 'flex';
+  clearTimeout(_undoTimer); _undoTimer = setTimeout(consClearUndo, 8000);
+}
+function consClearUndo() {
+  _undo = null; clearTimeout(_undoTimer);
+  document.getElementById('undoBar').style.display = 'none';
+}
+async function consUndo() {
+  if (!_undo) return;
+  const u = _undo; consClearUndo();
+  const r = await consCall(`/api/consumables/${encodeURIComponent(u.id)}/carry-back`, 'POST',
+    { event_id: u.eventId, from_loc: u.from, qty: u.qty, ...(u.state ? { state: u.state } : {}), operator: G.operator });
+  if (r.ok) { cResult('warn', '↩', u.name, `持ち出しを取り消しました（${u.qty}戻しました）`); cRecent(u.name, 'warn', '取消'); }
+  else cResult('ng', '×', u.name, consErr(r));
+}
+
+// --- スキャンの入口 ---
+async function handleConsumableScan(c) {
+  if (qtyOpen()) return;
+  if (typeof G.packMode !== 'undefined' && G.packMode) { cResult('warn', '🧴', c.name, '梱包モードでは消耗品を扱えません'); return; }
+  if (G.cmode) { await consModeScan(c); return; }
+  if (G.eventId) { await consCarryScan(c); return; }
+  cResult('warn', '🧴', c.name, '消耗品は「消耗品」モードか、イベントモードで扱います');
+}
+async function consModeScan(c) {
+  const op = G.cmode;
+  if (!G.homeLocId) { cResult('warn', '🧴', c.name, 'この端末の拠点を設定してください'); openSettings('home'); return; }
+  if (!c.stock_enabled) { cResult('warn', '🧴', c.name, '在庫管理なしの消耗品です（管理画面で「在庫管理する」にしてください）'); return; }
+  if (op === 'use' && c.usage_type === 'durable') { cResult('warn', '🧴', c.name, '長く使う消耗品は「使用」できません（廃棄・移動を使います）'); return; }
+  if (op === 'move' && (!G.cmoveTo || G.cmoveTo === G.homeLocId)) { cResult('warn', '🧴', c.name, '移動先の拠点を設定してください'); openSettings('home'); return; }
+  const multi = c.usage_type === 'multi';
+  const sp = consStock(c);
+  const ans = await askQty({
+    c, stockPromise: sp,
+    title: `${CONS_ICON[op]} ${CONS_ACTIONS[op]}` + (op === 'move' ? `（${G.homeLocName} → ${locNameOf(G.cmoveTo)}）` : ''),
+    state: !multi || op === 'in' ? 'none' : op === 'use' ? 'fixed' : 'select',
+    stateDefault: op === 'dispose' ? 'used' : 'new',
+    fixedText: '新品 → 使用済みになります',
+  });
+  if (!ans) return;
+  const body = { op, loc: G.homeLocId, qty: ans.qty, operator: G.operator };
+  if (multi && (op === 'dispose' || op === 'move')) body.state = ans.state;
+  if (op === 'move') body.to_loc = G.cmoveTo;
+  let force = false, r;
+  for (;;) {
+    r = await consCall(`/api/consumables/${encodeURIComponent(c.id)}/stock-op`, 'POST', force ? { ...body, force: true } : body);
+    if (r.ok) break;
+    if (r.status === 409 && r.data && r.data.error === 'insufficient' && !force) {
+      if (confirm(`在庫が足りません（現在 ${r.data.available}）。0まで引いて続けますか？`)) { force = true; continue; }
+      cResult('warn', CONS_ICON[op], c.name, 'キャンセルしました'); return;
+    }
+    cResult('ng', '×', c.name, consErr(r)); cRecent(c.name, 'ng', '失敗'); return;
+  }
+  const s = (r.data && r.data.stock) || {};
+  const left = multi ? `新品 ${s.qty_new ?? 0} / 使用済み ${s.qty_used ?? 0}` : `${s.quantity ?? 0}${c.unit || ''}`;
+  let sub = op === 'move' ? `${G.homeLocName} → ${locNameOf(G.cmoveTo)}（${G.homeLocName}: ${left}）` : `${CONS_ACTIONS[op]} ×${ans.qty}（${G.homeLocName}: ${left}）`;
+  if (force) sub += ' · 不足分は0まで';
+  let low = false;
+  if ((op === 'use' || op === 'dispose') && c.min_stock != null) {
+    const s2 = await consStock(c);
+    if (s2 && s2.total_all < c.min_stock) { low = true; sub += ` ⚠ 発注点を下回りました（合計${s2.total_all} / 発注点${c.min_stock}）`; }
+  }
+  cResult(low ? 'warn' : 'ok', CONS_ICON[op], c.name, sub);
+  cRecent(c.name, low ? 'warn' : 'ok', `${CONS_ICON[op]} ${CONS_ACTIONS[op]} ×${ans.qty}`);
+  cCount();
+}
+async function consCarryScan(c) {
+  if (!G.homeLocId) { cResult('warn', '🧴', c.name, 'この端末の拠点を設定してください（持ち出し元）'); openSettings('home'); return; }
+  const multi = c.usage_type === 'multi';
+  const sp = consStock(c);
+  const ans = await askQty({
+    c, stockPromise: sp,
+    title: `🎒 持ち出し → ${G.eventName}`,
+    state: multi ? 'select' : 'none', stateDefault: 'new',
+  });
+  if (!ans) return;
+  const body = { event_id: G.eventId, from_loc: G.homeLocId, qty: ans.qty, operator: G.operator };
+  if (multi) body.state = ans.state;
+  let force = false, r;
+  for (;;) {
+    r = await consCall(`/api/consumables/${encodeURIComponent(c.id)}/carry-out`, 'POST', force ? { ...body, force: true } : body);
+    if (r.ok) break;
+    if (r.status === 409 && r.data && r.data.error === 'insufficient' && !force) {
+      if (confirm(`在庫が足りません（現在 ${r.data.available}）。0まで引いて続けますか？`)) { force = true; continue; }
+      cResult('warn', '🎒', c.name, 'キャンセルしました'); return;
+    }
+    cResult('ng', '×', c.name, consErr(r)); cRecent(c.name, 'ng', '失敗'); return;
+  }
+  const shortage = (r.data && r.data.shortage) || 0;
+  const s = await sp;
+  let sub = `持ち出し ×${ans.qty} → ${G.eventName}`;
+  if (c.stock_enabled && s) {
+    const avail = multi ? (ans.state === 'used' ? s.qty_used : s.qty_new) : s.quantity;
+    sub += `（${G.homeLocName}の在庫: ${Math.max(0, avail - (ans.qty - shortage))}${c.unit || ''}）`;
+  }
+  let warn = shortage > 0;
+  if (shortage > 0) sub += ` ⚠ 在庫が足りず ${shortage} 不足（0まで引きました）`;
+  if (c.stock_enabled && c.min_stock != null) {
+    const s2 = await consStock(c);
+    if (s2 && s2.total_all < c.min_stock) { warn = true; sub += ` ⚠ 発注点を下回りました（合計${s2.total_all} / 発注点${c.min_stock}）`; }
+  }
+  cResult(warn ? 'warn' : 'ok', '🎒', c.name, sub);
+  cRecent(c.name, warn ? 'warn' : 'ok', `🎒 ×${ans.qty}`);
+  cCount();
+  consShowUndo({ id: c.id, name: c.name, qty: ans.qty, state: multi ? ans.state : '', eventId: G.eventId, from: G.homeLocId });
+}
+
+// --- 業務開始画面・設定画面の部品 ---
+function consStartHtml(invCto) {
+  const dest = (G.locations || []).filter(l => l.id !== S.homeLocId);
+  return `<div class="sect-label">消耗品の動作</div>
+    <div class="two-grid">${Object.entries(CONS_ACTIONS).map(([k, l]) =>
+      `<button class="op-btn ${S.cmode === k ? 'active' : ''}" onclick="startPick('cons', '${k}')">${CONS_ICON[k]} ${l}</button>`).join('')}</div>
+    ${S.cmode === 'move' ? `<div class="sect-label">移動先の拠点 <span class="req">*</span></div>
+    <div class="${invCto}"><select onchange="startPick('cmoveto', this.value)"><option value="">-- 選択 --</option>${dest.map(l =>
+      `<option value="${esc(l.id)}" ${l.id === S.cmoveTo ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div>` : ''}
+    <div style="margin-top:8px; font-size:12px; color:var(--muted);">端末の拠点の在庫を動かします。JANをスキャンして数量を入力します</div>`;
+}
+function consSettingsHtml() {
+  const dest = (G.locations || []).filter(l => l.id !== G.homeLocId);
+  return `<div class="sect-label">消耗品の動作</div>
+    <div class="two-grid">${Object.entries(CONS_ACTIONS).map(([k, l]) =>
+      `<button class="op-btn ${G.cmode === k ? 'active' : ''}" onclick="setConsAction('${k}')">${CONS_ICON[k]} ${l}</button>`).join('')}</div>
+    ${G.cmode === 'move' ? `<div class="sect-label">移動先の拠点</div>
+    <select onchange="setConsMoveTo(this.value)"><option value="">-- 選択 --</option>${dest.map(l =>
+      `<option value="${esc(l.id)}" ${l.id === G.cmoveTo ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>` : ''}
+    <div style="margin-top:14px;"><button class="op-btn" style="width:100%;" onclick="exitConsMode()">消耗品モードを終了（単発に戻る）</button></div>`;
+}
+function setConsAction(k) { G.cmode = k; if (k !== 'move') G.cmoveTo = ''; saveStart(); renderDevStrip(); openSettings('home'); }
+function setConsMoveTo(id) { G.cmoveTo = id; renderDevStrip(); }
+function exitConsMode() { G.cmode = ''; G.cmoveTo = ''; saveStart(); renderDevStrip(); closeSettings(); }
+
+// ----- このページ用の表示アダプタ -----
+function cResult(t, icon, name, sub) { showResult(t, icon, name, sub); }
+function cRecent(name, t, label) { addRecent(name, t, label); }
+function cCount() { G.scanCount++; updateStatusBar(); }
 
 // ===== ユーティリティ =====
 async function apiFetch(path, method = 'GET', body = null) {
