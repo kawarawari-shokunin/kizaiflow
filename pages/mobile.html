@@ -57,6 +57,8 @@ body { font-family: -apple-system, sans-serif; background: var(--bg); color: var
 .sb-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
 .sb-val   { font-size: 14px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-val.none { color: #2a3a50; }
+#loadStrip { display: none; flex-shrink: 0; background: var(--warn-bg); color: var(--warn); border-bottom: 1px solid var(--warn);
+  font-size: 12px; font-weight: bold; padding: 6px 14px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-prog { font-size: 9px; font-weight: bold; color: var(--blue); letter-spacing: 0; margin-left: 4px; }
 .sb-prog.done { color: var(--ok); }
 .sb-bar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: var(--blue); transition: width .3s; }
@@ -262,6 +264,8 @@ select {
   </div>
 </div>
 
+<div id="loadStrip" onclick="openSettings('event')">🚚 積載先: <span id="loadStripName"></span>（タップで変更）</div>
+
 <!-- スキャンタブ -->
 <div id="tab-scan" style="display:flex; flex-direction:column; flex:1; overflow:hidden;">
 
@@ -384,6 +388,10 @@ const G = {
   eventName: '',
   cpId: '',
   cpName: '',
+  cpDirection: '',
+  vehicleId: '',
+  vehicleName: '',
+  _arrNoticed: false,
   checkCount: 0,
   recentChecks: [],
   _pendingInop: null,
@@ -512,6 +520,9 @@ async function processCheck(eq) {
     if (!proceed) return;
   }
 
+  // 積載先ありでイベント/CP未選択（単発）: 積載だけ行う
+  if (G.vehicleId && (!G.eventId || !G.cpId)) { await loadOnly(eq); return; }
+
   // イベント未選択の場合は単発チェック
   if (!G.eventId) {
     showFlash('warn', `${eq.name} — イベント未選択（単発）`);
@@ -539,11 +550,13 @@ async function processCheck(eq) {
   );
   const newChecked = !(existing && existing.checked);
 
-  await apiFetch(`/api/events/${G.eventId}/check`, 'PUT', {
+  const veh = newChecked ? vehicleForCheck() : '';
+  const res = await apiFetch(`/api/events/${G.eventId}/check`, 'PUT', {
     event_item_id: eventItem.id,
     checkpoint_id: G.cpId,
     checked: newChecked,
     operator: G.operator,
+    ...(veh ? { vehicle_id: veh } : {}),
   });
 
   // ローカル更新
@@ -555,8 +568,8 @@ async function processCheck(eq) {
 
   if (newChecked) {
     beep(1200, 'sine', 0.15);
-    showFlash('ok', `✓ ${eq.name}`);
-    addRecent(eq.name, 'ok');
+    showFlash('ok', `✓ ${eq.name}` + loadText(res) + arrivalNotice());
+    addRecent(eq.name, 'ok', !!res?.loaded?.loaded.length);
     G.checkCount++;
   } else {
     showFlash('warn', `取消: ${eq.name}`);
@@ -605,10 +618,10 @@ function showFlash(type, msg) {
 }
 
 // ===== 最近のチェック =====
-function addRecent(name, type) {
+function addRecent(name, type, loaded) {
   const now = new Date();
   const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-  G.recentChecks.unshift({ name, type, ts });
+  G.recentChecks.unshift({ name, type, ts, loaded });
   if (G.recentChecks.length > 30) G.recentChecks.pop();
   renderRecent();
 }
@@ -616,11 +629,26 @@ function renderRecent() {
   const html = G.recentChecks.map(r =>
     `<div class="r-row">
       <span class="r-ts">${r.ts}</span>
-      <span class="r-name">${esc(r.name)}</span>
+      <span class="r-name">${esc(r.name)}${r.loaded ? ' 🚚' : ''}</span>
       <span class="r-tag ${r.type === 'ok' ? 'tag-ok' : 'tag-undo'}">${r.type === 'ok' ? '✓' : '取消'}</span>
     </div>`
   ).join('') || '<div style="color:var(--muted); padding:20px 16px; font-size:14px;">チェック待機中</div>';
   document.getElementById('recentList').innerHTML = html;
+}
+
+// 積載先ありの単発モード（イベント/CP未選択）: 積載だけ行う
+async function loadOnly(eq) {
+  const res = await apiFetch(`/api/vehicles/${encodeURIComponent(G.vehicleId)}/load`, 'POST', { equipment_ids: [eq.id], operator: G.operator });
+  if (!res) { showFlash('ng', `積載に失敗しました: ${eq.name}`); return; }
+  if (res.loaded.length) {
+    showFlash('ok', `🚚 ${eq.name} → ${G.vehicleName}に積載` + (res.loaded.length > 1 ? `（${res.loaded.length}件）` : ''));
+    addRecent(eq.name, 'ok', true);
+    G.checkCount++; updateStatusBar();
+  } else if (res.already.length) {
+    showFlash('warn', `🚚 ${eq.name} は${G.vehicleName}に積載済み`);
+  } else {
+    showFlash('ng', `積載できませんでした: ${eq.name}`);
+  }
 }
 
 // ===== CP進捗（機材のみ。スキップ指定は分母から除外） =====
@@ -687,21 +715,64 @@ function openSettings(section) {
       <div id="cpSection" style="margin-top:16px; ${G.eventId ? '' : 'display:none'}">
         <div class="sect-label">チェックポイント</div>
         <div class="cp-list" id="cpList"></div>
+      </div>
+      <div id="vehSection" style="margin-top:16px; display:none;">
+        <div class="sect-label">積載先（機材車）</div>
+        <div class="op-grid" id="vehList"></div>
+        <div style="margin-top:8px; font-size:12px; color:var(--muted);">設定中は、発のCPでスキャンした機材をこの車両に積載します（再読み込みで解除）</div>
       </div>`;
     if (G.eventId) renderCpList();
+    renderVehList();
   }
   document.getElementById('settingsOverlay').classList.add('show');
 }
 function closeSettings() {
   document.getElementById('settingsOverlay').classList.remove('show');
 }
+// ===== 積載先（スキャン端末ごとの設定。発のCPでチェックした機材をこの車両に積む） =====
+const VEHICLE_TYPES = ['vehicle', 'cart', '機材車', '台車'];
+function vehicleList() { return (G.locations || []).filter(l => VEHICLE_TYPES.includes(l.type)); }
+function renderLoadStrip() {
+  const el = document.getElementById('loadStrip');
+  el.style.display = G.vehicleId ? 'block' : 'none';
+  document.getElementById('loadStripName').textContent = G.vehicleName;
+}
+function renderVehList() {
+  const sec = document.getElementById('vehSection');
+  if (!sec) return;
+  const list = vehicleList();
+  sec.style.display = list.length ? '' : 'none';
+  document.getElementById('vehList').innerHTML =
+    `<button class="op-btn ${G.vehicleId ? '' : 'active'}" onclick="selectVehicle('')">なし</button>` +
+    list.map(v => `<button class="op-btn ${v.id === G.vehicleId ? 'active' : ''}" onclick="selectVehicle('${esc(v.id)}')">🚚 ${esc(v.name)}</button>`).join('');
+}
+function selectVehicle(id) {
+  G.vehicleId = id;
+  G.vehicleName = vehicleList().find(v => v.id === id)?.name || '';
+  G._arrNoticed = false;
+  renderLoadStrip(); renderVehList();
+}
+// 発(または方向なし)のCPのときだけ積載する。着CPでは積載せず、最初の1回だけ注意を出す
+function vehicleForCheck() { return G.vehicleId && G.cpDirection !== '着' ? G.vehicleId : ''; }
+function arrivalNotice() {
+  if (G.vehicleId && G.cpDirection === '着' && !G._arrNoticed) { G._arrNoticed = true; return ' · 到着CPなので積載しません（降ろす動作になります）'; }
+  return '';
+}
+function loadText(res) {
+  const l = res && res.loaded;
+  if (!l) return '';
+  if (l.loaded.length) return ` · 🚚 → ${G.vehicleName}に積載${l.loaded.length > 1 ? `（${l.loaded.length}件）` : ''}`;
+  if (l.already.length) return ` · 🚚 ${G.vehicleName}に積載済み`;
+  return '';
+}
+
 function selectOperator(name) {
   G.operator = name; updateStatusBar(); closeSettings();
 }
 async function selectEvent(eventId) {
   G.eventId   = eventId;
   G.eventName = G.events.find(e => e.id === eventId)?.name || '';
-  G.cpId = ''; G.cpName = '';
+  G.cpId = ''; G.cpName = ''; G.cpDirection = ''; G._arrNoticed = false;
   G.eventItems = []; G.checkStatus = [];
   updateStatusBar();
   document.getElementById('cpSection').style.display = eventId ? '' : 'none';
@@ -721,7 +792,7 @@ async function renderCpList() {
   if (el) el.innerHTML = html || '<div style="color:var(--muted);">CPなし</div>';
 }
 function selectCp(id, name, direction) {
-  G.cpId = id; G.cpName = name;
+  G.cpId = id; G.cpName = name; G.cpDirection = direction; G._arrNoticed = false;
   G.eventItems = []; G.checkStatus = [];
   _prog = null;
   updateStatusBar(); closeSettings();
