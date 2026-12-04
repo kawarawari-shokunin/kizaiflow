@@ -250,3 +250,17 @@ CREATE TABLE IF NOT EXISTS vehicle_gps (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (loc_id, org_id)
 );
+
+-- ===== 車両の出発/到着イベント（ボタン押下時の1回送信） =====
+CREATE TABLE IF NOT EXISTS vehicle_events (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  org_id   TEXT NOT NULL,
+  loc_id   TEXT NOT NULL,
+  event    TEXT NOT NULL,   -- 出発 / 到着
+  lat      REAL NOT NULL,
+  lng      REAL NOT NULL,
+  accuracy REAL,
+  operator TEXT,
+  ts       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_vehicle_events_loc ON vehicle_events(org_id, loc_id, ts);

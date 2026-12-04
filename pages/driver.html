@@ -63,6 +63,26 @@ input:checked + .toggle-slider:before { transform: translateX(1.75rem); }
                  font-size: 0.82rem; color: #f39c12; display: none; }
 .wakelock-warn.show { display: block; }
 
+.ev-row { display: flex; gap: 0.65rem; }
+.ev-btn { flex: 1; min-height: 5rem; border: 2px solid; border-radius: 0.85rem; font-size: 1.15rem;
+          font-weight: bold; cursor: pointer; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; gap: 0.2rem; background: transparent; }
+.ev-btn small { font-size: 0.72rem; font-weight: normal; opacity: 0.8; }
+.ev-btn.dep { color: #e74c3c; border-color: #e74c3c; background: rgba(231,76,60,0.12); }
+.ev-btn.arr { color: #2ecc71; border-color: #2ecc71; background: rgba(46,204,113,0.12); }
+.ev-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.ev-msg { margin-top: 0.75rem; padding: 0.7rem 0.8rem; border-radius: 0.5rem; font-size: 0.85rem;
+          background: #0f3460; display: none; line-height: 1.5; }
+.ev-msg.show { display: block; }
+.ev-msg.ok  { color: #2ecc71; }
+.ev-msg.err { color: #e74c3c; background: rgba(231,76,60,0.12); }
+.ev-hint { font-size: 0.78rem; color: #aaa; margin-top: 0.55rem; }
+.ev-log { margin-top: 0.75rem; font-size: 0.8rem; color: #aaa; }
+.ev-log div { padding: 0.3rem 0; border-top: 1px solid #1f2d52; display: flex; justify-content: space-between; gap: 0.5rem; }
+.ev-log .dep { color: #e74c3c; } .ev-log .arr { color: #2ecc71; }
+.mode-note { font-size: 0.78rem; margin-top: 0.4rem; color: #aaa; }
+.mode-note.on { color: #2ecc71; }
+
 .end-btn {
   width: 100%; padding: 1rem; background: #2c1a1a; border: 2px solid #e74c3c;
   color: #e74c3c; border-radius: 0.75rem; font-size: 1rem; font-weight: bold;
@@ -101,6 +121,17 @@ input:checked + .toggle-slider:before { transform: translateX(1.75rem); }
 </div>
 
 <div class="section">
+  <label>📍 出発・到着（押した瞬間の位置を1回だけ送信）</label>
+  <div class="ev-row">
+    <button class="ev-btn dep" id="btnDepart" onclick="sendEvent('出発')" disabled>🚚 出発<small>位置を1回送信</small></button>
+    <button class="ev-btn arr" id="btnArrive" onclick="sendEvent('到着')" disabled>📍 到着<small>位置を1回送信</small></button>
+  </div>
+  <div class="ev-msg" id="evMsg"></div>
+  <div class="ev-hint" id="evHint">車両を選択するとボタンが押せます。位置情報はボタンを押したときだけ取得し、常時追跡はしません。</div>
+  <div class="ev-log" id="evLog"></div>
+</div>
+
+<div class="section">
   <div class="toggle-row">
     <div>
       <div class="toggle-label">🔄 回送中</div>
@@ -116,14 +147,16 @@ input:checked + .toggle-slider:before { transform: translateX(1.75rem); }
 <div class="section">
   <div class="toggle-row">
     <div>
-      <div class="toggle-label">📍 GPS 送信</div>
-      <div class="toggle-sub">位置情報を自動送信します</div>
+      <div class="toggle-label">🔁 連続送信</div>
+      <div class="toggle-sub">1分ごとに位置を自動送信（OFFのときはボタン送信のみ）</div>
     </div>
     <label class="toggle-wrap">
       <input type="checkbox" id="gpsToggle" onchange="onGpsChange()">
       <span class="toggle-slider"></span>
     </label>
   </div>
+
+  <div class="mode-note" id="modeNote">連続送信: OFF（位置は送信されていません）</div>
 
   <div class="gps-status" id="gpsStatus" style="display:none;">
     <div class="gps-coords" id="gpsCoords">取得中...</div>
@@ -159,6 +192,8 @@ const G = {
   lat: null, lng: null, acc: null,
   lastSentAt: 0,
   sendTimer: null,
+  eventLog: [],
+  eventBusy: false,
 };
 
 // ===== 初期化 =====
@@ -213,6 +248,8 @@ function restoreState() {
     }
     onVehicleChange();
   } catch {}
+  renderEventLog();
+  updateModeNote();
 }
 
 function saveState() {
@@ -230,6 +267,7 @@ function saveState() {
 function onVehicleChange() {
   const hasVehicle = !!document.getElementById('selVehicle').value;
   document.getElementById('endBtn').style.display = hasVehicle ? '' : 'none';
+  updateEventButtons();
   saveState();
 }
 
@@ -243,7 +281,15 @@ function onFerryChange() {
 function onGpsChange() {
   if (document.getElementById('gpsToggle').checked) startGps();
   else stopGps();
+  updateModeNote();
   saveState();
+}
+
+function updateModeNote() {
+  const on = document.getElementById('gpsToggle').checked;
+  const el = document.getElementById('modeNote');
+  el.textContent = on ? '連続送信: ON（1分ごとに位置を送信中）' : '連続送信: OFF（位置は送信されていません）';
+  el.className = 'mode-note' + (on ? ' on' : '');
 }
 
 async function startGps() {
@@ -389,6 +435,89 @@ function stopSilentAudio() {
   document.getElementById('wakelockWarn').classList.remove('show');
 }
 
+// ===== 出発・到着ボタン（押した瞬間に1回だけ位置を取得して送信） =====
+function updateEventButtons() {
+  const enabled = !!document.getElementById('selVehicle').value && !G.eventBusy;
+  document.getElementById('btnDepart').disabled = !enabled;
+  document.getElementById('btnArrive').disabled = !enabled;
+  document.getElementById('evHint').textContent = document.getElementById('selVehicle').value
+    ? '位置情報はボタンを押したときだけ取得します（常時追跡はしません）。'
+    : '車両を選択するとボタンが押せます。位置情報はボタンを押したときだけ取得し、常時追跡はしません。';
+}
+
+function showEvMsg(type, html) {
+  const el = document.getElementById('evMsg');
+  el.className = 'ev-msg show ' + type;
+  el.innerHTML = html;
+}
+
+function getPositionOnce() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) { reject({ code: 0 }); return; }
+    navigator.geolocation.getCurrentPosition(resolve, reject,
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+  });
+}
+
+function geoErrorHtml(err) {
+  switch (err && err.code) {
+    case 1:
+      return '位置情報の使用が許可されていません。<br>iPhone: 設定 → プライバシーとセキュリティ → 位置情報サービス → Safari（ホーム画面から開いている場合はこのアプリ）を「アプリの使用中のみ」に変更してください。';
+    case 2:
+      return '位置を特定できませんでした。電波の良い場所でもう一度お試しください。';
+    case 3:
+      return '位置情報の取得がタイムアウトしました。もう一度お試しください。';
+    default:
+      return 'このブラウザでは位置情報を取得できません。';
+  }
+}
+
+async function sendEvent(kind) {
+  const locId = document.getElementById('selVehicle').value;
+  if (!locId || G.eventBusy) return;
+  if (!confirm(`${kind}を送信しますか？（現在地を1回だけ記録します）`)) return;
+
+  G.eventBusy = true;
+  updateEventButtons();
+  showEvMsg('', `${kind}: 位置を取得中...`);
+
+  try {
+    let pos;
+    try { pos = await getPositionOnce(); }
+    catch (err) { showEvMsg('err', geoErrorHtml(err)); return; }
+
+    const operator = document.getElementById('operatorInput').value.trim();
+    const mode = document.getElementById('ferryToggle').checked ? '回送' : '積載';
+    const acc = pos.coords.accuracy;
+    const ok = await apiFetch(`/api/vehicles/${encodeURIComponent(locId)}/events`, 'POST', {
+      event: kind, lat: pos.coords.latitude, lng: pos.coords.longitude,
+      accuracy: acc, operator, mode,
+    });
+
+    const now = new Date();
+    const hm = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+    if (!ok) { showEvMsg('err', `${kind}の送信に失敗しました（${hm}）。通信状態を確認してもう一度お試しください。`); return; }
+
+    showEvMsg('ok', `${kind}を送信しました ${hm}（精度±${Math.round(acc)}m）`);
+    G.eventLog.unshift({ kind, hm, acc: Math.round(acc) });
+    G.eventLog = G.eventLog.slice(0, 5);
+    try { localStorage.setItem('driver_events', JSON.stringify(G.eventLog)); } catch {}
+    renderEventLog();
+  } finally {
+    G.eventBusy = false;
+    updateEventButtons();
+  }
+}
+
+function renderEventLog() {
+  if (!G.eventLog.length) {
+    try { G.eventLog = JSON.parse(localStorage.getItem('driver_events') || '[]'); } catch { G.eventLog = []; }
+  }
+  document.getElementById('evLog').innerHTML = G.eventLog.map(e =>
+    `<div><span class="${e.kind === '出発' ? 'dep' : 'arr'}">${esc(e.kind)}</span><span>${esc(e.hm)}　±${esc(e.acc)}m</span></div>`
+  ).join('');
+}
+
 // ===== 業務終了 =====
 async function endSession() {
   const locId = document.getElementById('selVehicle').value;
@@ -397,9 +526,12 @@ async function endSession() {
 
   stopGps();
   document.getElementById('gpsToggle').checked = false;
+  updateModeNote();
   await apiFetch(`/api/vehicles/${encodeURIComponent(locId)}/gps`, 'DELETE');
 
-  try { localStorage.removeItem('driver_state'); } catch {}
+  try { localStorage.removeItem('driver_state'); localStorage.removeItem('driver_events'); } catch {}
+  G.eventLog = [];
+  renderEventLog();
   setSyncStatus('idle');
   document.getElementById('gpsLast').textContent = '業務終了';
   document.getElementById('gpsLast').className = 'gps-last';
