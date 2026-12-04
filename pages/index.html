@@ -262,6 +262,16 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 .ext-pill { display:inline-block; font-size:11px; padding:2px 8px; border-radius:10px; }
 .ext-pill.ok { background:var(--ok-bg); color:var(--ok); }
 .ext-pill.warn { background:var(--warn-bg); color:var(--warn); }
+.ext-pill.loan { background:rgba(168,85,247,.16); color:#c084fc; }
+.ext-pill.away { background:rgba(59,130,246,.16); color:var(--blue); }
+.ext-pill.other { background:rgba(148,163,184,.16); color:#94a3b8; }
+.loan-days { font-weight:bold; }
+.loan-days.warn { color:var(--warn); }
+.loan-days.ng { color:var(--ng); }
+.ops-row.loan-warn { border-left:3px solid var(--warn); padding-left:8px; }
+.ops-row.loan-ng { border-left:3px solid var(--ng); padding-left:8px; }
+@keyframes ckFlash { from { background:rgba(59,130,246,.35); } to { background:transparent; } }
+.ck-row.ck-changed { animation:ckFlash 1.5s ease-out; }
 .ext-dtitle { font-size:20px; font-weight:bold; margin-bottom:8px; overflow-wrap:anywhere; }
 .ext-empty { color:var(--muted); padding:16px 0 24px; font-size:13px; }
 .ext-chip.ok { background:var(--ok-bg); color:var(--ok); border-color:var(--ok); }
@@ -440,6 +450,10 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
           <div id="opsProgressList">
             <div style="color:var(--muted);">読み込み中...</div>
           </div>
+        </div>
+        <div class="card">
+          <div class="card-title">貸出中 <span id="opsLoanCount" class="ext-pill other" style="margin-left:6px;"></span></div>
+          <div id="opsLoanList"><div style="color:var(--muted);">読み込み中...</div></div>
         </div>
         <div class="card">
           <div class="card-title">最近の動き</div>
@@ -806,6 +820,7 @@ function showTab(name) {
     if (_vehTimer) { clearInterval(_vehTimer); _vehTimer = null; }
   }
   if (name === 'event' && _vmap) setTimeout(() => _vmap.invalidateSize(), 0);
+  if (name === 'checklist') refreshCheckStatus();
 }
 
 // ===== チェックリスト =====
@@ -895,7 +910,7 @@ function renderChecklist() {
     if (eq.inop) badge = `<span class="ck-badge badge-inop">故障</span>`;
     else if (eq.category === 'コンテナ') badge = `<span class="ck-badge badge-box">コンテナ</span>`;
     const dirCls = G.selectedCpDir === '発' ? ' depart' : '';
-    return `<div class="ck-row${checked ? ' checked' : ''}${dirCls}" onclick="toggleCheck('${esc(ei.id)}')">
+    return `<div class="ck-row${checked ? ' checked' : ''}${dirCls}${_ckFlash.has(ei.id) ? ' ck-changed' : ''}" onclick="toggleCheck('${esc(ei.id)}')">
       <div class="ck-check">${checked ? '✓' : ''}</div>
       <div class="ck-info">
         <div class="ck-name">${esc(eq.name)}</div>
@@ -917,6 +932,43 @@ function renderChecklist() {
   document.getElementById('checkList').innerHTML = html;
 }
 
+// ===== チェック状態の自動更新（他の人のチェックに追従） =====
+let _ckBusy = false, _ckLastToggle = 0, _ckFail = 0, _ckSkip = 0;
+const _ckFlash = new Set();
+
+function ckPollable() {
+  return !document.hidden
+    && document.getElementById('tab-checklist').classList.contains('active')
+    && G.selectedEventId && G.selectedCpId
+    && !document.getElementById('inopDialog').classList.contains('show')
+    && !_ckBusy && Date.now() - _ckLastToggle >= 2000;
+}
+async function refreshCheckStatus() {
+  if (!ckPollable()) return;
+  const key = G.selectedEventId + '|' + G.selectedCpId;
+  const startedAt = Date.now();
+  const status = await apiFetch(`/api/events/${G.selectedEventId}/check`);
+  if (!status) { _ckFail++; return; }
+  _ckFail = 0;
+  if (key !== G.selectedEventId + '|' + G.selectedCpId || _ckBusy || _ckLastToggle > startedAt) return;
+  const pick = rows => new Map(rows.filter(r => r.checkpoint_id === G.selectedCpId).map(r => [r.event_item_id, !!r.checked]));
+  const cur = pick(G.checkStatus), next = pick(status);
+  const changed = [...new Set([...cur.keys(), ...next.keys()])].filter(id => (cur.get(id) || false) !== (next.get(id) || false));
+  G.checkStatus = status;
+  if (!changed.length) return;
+  changed.forEach(id => _ckFlash.add(id));
+  const list = document.getElementById('checkList'), top = list.scrollTop;
+  renderChecklist();
+  list.scrollTop = top;
+  _ckFlash.clear();
+}
+setInterval(() => {
+  if (_ckFail > 0 && ++_ckSkip < Math.min(_ckFail + 1, 6)) return;
+  _ckSkip = 0;
+  refreshCheckStatus();
+}, 12000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCheckStatus(); });
+
 async function toggleCheck(eventItemId) {
   const eq = G.equipment.find(e => {
     const ei = G.eventItems.find(i => i.id === eventItemId);
@@ -932,12 +984,15 @@ async function toggleCheck(eventItemId) {
   const newChecked = !isChecked(eventItemId);
   const operator = document.getElementById('checkOperatorSel').value;
 
-  await apiFetch(`/api/events/${G.selectedEventId}/check`, 'PUT', {
-    event_item_id: eventItemId,
-    checkpoint_id: G.selectedCpId,
-    checked: newChecked,
-    operator,
-  });
+  _ckBusy = true; _ckLastToggle = Date.now();
+  try {
+    await apiFetch(`/api/events/${G.selectedEventId}/check`, 'PUT', {
+      event_item_id: eventItemId,
+      checkpoint_id: G.selectedCpId,
+      checked: newChecked,
+      operator,
+    });
+  } finally { _ckBusy = false; _ckLastToggle = Date.now(); }
 
   // ローカル更新
   const existing = G.checkStatus.find(cs =>
@@ -952,6 +1007,32 @@ async function toggleCheck(eventItemId) {
 }
 
 // ===== 拠点在庫 =====
+// 状態表示: 貸出中(紫) / 移動中(橙) / 在庫（別の場所）(青) / 在庫(緑) / その他(灰)
+let _eqMap = null, _eqMapSrc = null, _eqMapN = -1;
+function eqById(id) {
+  if (_eqMapSrc !== G.equipment || _eqMapN !== G.equipment.length) {
+    _eqMap = new Map(G.equipment.map(e => [e.id, e]));
+    _eqMapSrc = G.equipment; _eqMapN = G.equipment.length;
+  }
+  return _eqMap.get(id);
+}
+function eqState(e) {
+  const f = eqById(e.id) || {};
+  const status = e.status ?? f.status;
+  const home = e.home_loc ?? f.home_loc, cur = e.current_loc ?? f.current_loc;
+  const nm = id => G.locations.find(l => l.id === id)?.name || id;
+  if (status === '貸出中') return { cls: 'loan', label: '貸出中', note: '' };
+  if (status === '移動中') return { cls: 'warn', label: '移動中', note: '' };
+  if (status === '在庫') {
+    return home && cur && home !== cur
+      ? { cls: 'away', label: '在庫（別の場所）', note: `${nm(cur)}（常置: ${nm(home)}）` }
+      : { cls: 'ok', label: '在庫', note: '' };
+  }
+  return { cls: 'other', label: status || '不明', note: '' };
+}
+function eqPill(e) { const s = eqState(e); return `<span class="ext-pill ${s.cls}">${esc(s.label)}</span>`; }
+function eqNote(e) { const n = eqState(e).note; return n ? ' · ' + esc(n) : ''; }
+
 function renderLocations() {
   const q = (document.getElementById('locSearch')?.value || '').toLowerCase();
   const locMap = {};
@@ -982,8 +1063,9 @@ function renderLocations() {
         <div class="eq-row-g">
           <div>
             <div class="eq-nm">${esc(eq.name)}</div>
-            <div class="eq-id">${esc(eq.id)}${eq.inop ? ' <span style="color:var(--ng);">⚠故障</span>' : ''}</div>
+            <div class="eq-id">${esc(eq.id)}${eq.inop ? ' <span style="color:var(--ng);">⚠故障</span>' : ''}${eqNote(eq)}</div>
           </div>
+          <div>${eqPill(eq)}</div>
         </div>`).join('')}
       </div>
     </div>`
@@ -1120,8 +1202,8 @@ function renderExtEq() {
   cnt.textContent = q ? `（${list.length}/${d.equipment.length}件）` : `（${d.equipment.length}件）`;
   el.innerHTML = list.map(e =>
     `<div class="ops-row">
-      <div><b>${esc(e.name)}</b><br><small>${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}${e.parent_id ? ' · 📦 ' + esc(e.parent_id) : ''}</small></div>
-      <div style="text-align:right; white-space:nowrap;">${e.inop ? '<span class="ext-pill badge-inop">⚠ 故障</span> ' : ''}<span class="ext-pill ${e.status === '移動中' ? 'warn' : 'ok'}">${esc(e.status || '不明')}</span></div>
+      <div><b>${esc(e.name)}</b><br><small>${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}${e.parent_id ? ' · 📦 ' + esc(e.parent_id) : ''}${eqNote(e)}</small></div>
+      <div style="text-align:right; white-space:nowrap;">${e.inop ? '<span class="ext-pill badge-inop">⚠ 故障</span> ' : ''}${eqPill(e)}</div>
     </div>`
   ).join('') || '<div class="ext-empty">機材なし</div>';
 }
@@ -1258,8 +1340,8 @@ function renderVehEq() {
   cnt.textContent = q ? `（${list.length}/${d.equipment.length}件）` : `（${d.equipment.length}件）`;
   el.innerHTML = list.map(e =>
     `<div class="ops-row">
-      <div><b>${esc(e.name)}</b><br><small>${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}</small></div>
-      <div style="text-align:right; white-space:nowrap;">${e.inop ? '<span class="ext-pill badge-inop">⚠ 故障</span> ' : ''}<span class="ext-pill ${e.status === '移動中' ? 'warn' : 'ok'}">${esc(e.status || '不明')}</span> <button class="crud-add-btn" onclick="openUnloadForm('${esc(e.id)}')">降ろす</button></div>
+      <div><b>${esc(e.name)}</b><br><small>${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}${eqNote(e)}</small></div>
+      <div style="text-align:right; white-space:nowrap;">${e.inop ? '<span class="ext-pill badge-inop">⚠ 故障</span> ' : ''}${eqPill(e)} <button class="crud-add-btn" onclick="openUnloadForm('${esc(e.id)}')">降ろす</button></div>
     </div>`
   ).join('') || '<div class="ext-empty">積載中の機材なし</div>';
   document.getElementById('vehUnloadAll').style.display = d.equipment.length ? '' : 'none';
@@ -1332,7 +1414,7 @@ async function updateVehMap(d) {
 }
 
 // ===== 運用 =====
-let _opsTimer = null, _opsData = null, _opsBadge = '';
+let _opsTimer = null, _opsData = null, _opsBadge = '', _opsLoan = null, _opsLoanErr = false;
 const _opsOpen = new Set();
 
 function ago(iso) {
@@ -1346,7 +1428,9 @@ function ago(iso) {
 }
 
 async function loadOps() {
-  const data = await apiFetch('/api/events/ops/summary');
+  const [data, loan] = await Promise.all([apiFetch('/api/events/ops/summary'), apiFetch('/api/logs/simple/out')]);
+  _opsLoanErr = !Array.isArray(loan);
+  if (!_opsLoanErr) _opsLoan = loan;
   const upd = document.getElementById('opsUpdated');
   if (!data) { upd.textContent = '取得に失敗しました'; renderOps(); return; }
   _opsData = data;
@@ -1362,7 +1446,30 @@ function openChecklistFor(eventId) {
   showTab('checklist');
 }
 
+function fmtJst(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+function renderLoan() {
+  const el = document.getElementById('opsLoanList'), cnt = document.getElementById('opsLoanCount');
+  if (!el) return;
+  const muted = t => `<div style="color:var(--muted);">${t}</div>`;
+  if (!_opsLoan) { cnt.textContent = ''; el.innerHTML = muted(_opsLoanErr ? '取得に失敗しました' : '読み込み中...'); return; }
+  cnt.textContent = _opsLoan.length + '件';
+  cnt.className = 'ext-pill ' + (_opsLoan.length ? 'loan' : 'other');
+  el.innerHTML = _opsLoan.slice(0, 100).map(r => {
+    const lv = r.days >= 7 ? 'ng' : r.days >= 3 ? 'warn' : '';
+    const days = r.days === null ? '—' : r.days === 0 ? '今日' : r.days + '日';
+    return `<div class="ops-row${lv ? ' loan-' + lv : ''}">
+      <div><b>${esc(r.name)}</b><br><small>${esc(r.eq_id)}${r.category ? ' · ' + esc(r.category) : ''}${r.operator ? ' · 持出: ' + esc(r.operator) : ''}</small></div>
+      <div style="text-align:right; white-space:nowrap;"><span class="loan-days ${lv}">${days}${lv === 'ng' ? ' ⚠' : ''}</span><br><small>${r.since ? fmtJst(r.since) + '〜' : '日時不明'}</small></div>
+    </div>`;
+  }).join('') + (_opsLoan.length > 100 ? `<div style="font-size:12px; color:var(--muted); padding:6px 0;">ほか${_opsLoan.length - 100}件</div>` : '')
+    || muted('貸出中の機材はありません');
+}
+
 function renderOps() {
+  renderLoan();
   const progEl = document.getElementById('opsProgressList');
   const recEl = document.getElementById('opsRecent');
   const badgeEl = document.getElementById('opsBadges');
