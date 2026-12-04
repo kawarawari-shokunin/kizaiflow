@@ -167,6 +167,39 @@ table.pv.stk .mini { min-height: 30px; padding: 2px 8px; font-size: 12px; margin
   #ntfMain .crud-row, #ntfEvents .crud-row { flex-wrap: wrap; gap: 6px 8px; }
   #ntfMain .crud-row-info, #ntfEvents .crud-row-info { flex: 1 1 100%; }
 }
+/* コンテナ */
+.ctn-tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 10px; background: var(--bg2); color: var(--muted); margin-left: 4px; }
+.ctn-tag.ok { background: var(--ok-bg); color: var(--ok); }
+.ctn-tag.warn { background: var(--warn-bg); color: var(--warn); }
+.ctn-wrap { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.ctn-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ctn-table th { position: sticky; top: 0; background: var(--bg2); text-align: left; padding: 6px 8px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.ctn-table td { padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: top; }
+#ctnModal { display: none; position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,0.85); align-items: center; justify-content: center; overflow-y: auto; padding: 16px; }
+#ctnModal.show { display: flex; }
+#ctnModal .crud-modal-box { max-width: 760px; }
+
+/* 印刷（コンテナ内容表） */
+#printArea { display: none; }
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; display: block !important; }
+  body > *:not(#printArea) { display: none !important; }
+  #printArea { display: block !important; color: #000; background: #fff; font-size: 10pt; font-family: sans-serif; }
+  .pr-sheet { page-break-after: always; }
+  .pr-sheet:last-child { page-break-after: auto; }
+  .pr-title { font-size: 15pt; margin: 0 0 3mm; }
+  .pr-meta { display: flex; flex-wrap: wrap; gap: 1mm 8mm; font-size: 10pt; margin-bottom: 4mm; }
+  .pr-table { width: 100%; border-collapse: collapse; }
+  .pr-table th, .pr-table td { border: 1px solid #444; padding: 1.5mm 2mm; text-align: left; vertical-align: top; word-break: break-all; }
+  .pr-table thead { display: table-header-group; }
+  .pr-table tr { page-break-inside: avoid; }
+  .pr-table th { background: #e8e8e8; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pr-table .no { width: 9mm; text-align: right; }
+  .pr-table .chk { width: 13mm; text-align: center; font-size: 12pt; }
+  .pr-foot { margin-top: 3mm; text-align: right; font-size: 10pt; }
+}
+
 </style>
 </head>
 <body>
@@ -211,6 +244,22 @@ table.pv.stk .mini { min-height: 30px; padding: 2px 8px; font-size: 12px; margin
           <button class="crud-add-btn" onclick="openLocModal()">＋ 追加</button>
         </div>
         <div id="locList"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="sec-ctn">
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">コンテナ <span id="ctnCount" style="text-transform:none;"></span></div>
+        </div>
+        <div class="hint">コンテナの中身の表の確認・印刷と、「標準の中身」の登録ができます。標準の中身は、スマホの梱包モード「照合する」で記録や実物との差を確かめるときに使います。</div>
+        <div class="toolbar">
+          <input type="search" id="ctnSearch" placeholder="コンテナを検索（名前・ID）" oninput="CT.q = this.value; renderContainers()">
+          <button class="btn btn-ghost" id="ctnPrintSel" onclick="printContainers([...CT.sel], 'current')" disabled>選択を印刷</button>
+          <button class="btn btn-ghost" id="ctnCsvSel" onclick="ctnCsv([...CT.sel])" disabled>選択をCSV</button>
+        </div>
+        <div class="hint"><label><input type="checkbox" onchange="ctnToggleAll(this.checked)"> 表示中をすべて選択</label></div>
+        <div id="ctnList"></div>
       </div>
     </section>
 
@@ -399,6 +448,19 @@ table.pv.stk .mini { min-height: 30px; padding: 2px 8px; font-size: 12px; margin
   </div>
 </div>
 
+<!-- コンテナ詳細モーダル -->
+<div id="ctnModal">
+  <div class="crud-modal-box wide">
+    <div class="crud-modal-title" id="ctnTitle"></div>
+    <div id="ctnBody"></div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeCtnModal()">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<div id="printArea"></div>
+
 <!-- 消耗品モーダル -->
 <div id="csmModal">
   <div class="crud-modal-box wide">
@@ -558,6 +620,7 @@ const SECTIONS = [
   { k: 'org', icon: '⚙️', t: '団体設定' },
   { k: 'eq',  icon: '🎛', t: '機材' },
   { k: 'loc', icon: '📍', t: '拠点' },
+  { k: 'ctn', icon: '🧳', t: 'コンテナ' },
   { k: 'op',  icon: '👤', t: '作業者' },
   { k: 'cpt', icon: '🧭', t: 'CPテンプレート' },
   { k: 'snp', icon: '📦', t: 'スニペット' },
@@ -1020,7 +1083,7 @@ const fmtTs = iso => toJst(iso).slice(0, 16);
 const eqById = id => G.equipment.find(e => e.id === id);
 const csmById = id => G.consumables.find(c => c.id === id);
 const closeModalEl = id => document.getElementById(id).classList.remove('show');
-const LAZY = { cpt: () => loadTemplates(), snp: () => loadSnippets(), csm: () => refreshConsumables(), cst: () => loadStockView(), arc: () => loadArchive(), log: () => loadLogs(), ntf: () => loadNotify() };
+const LAZY = { ctn: () => loadContainers(), cpt: () => loadTemplates(), snp: () => loadSnippets(), csm: () => refreshConsumables(), cst: () => loadStockView(), arc: () => loadArchive(), log: () => loadLogs(), ntf: () => loadNotify() };
 
 // ===== CPテンプレート =====
 const T = { list: [], cur: null };
@@ -1842,6 +1905,201 @@ async function deleteEventNotify(eventId) {
   const r = await apiRaw(`/api/notify/events/${enc(eventId)}`, 'DELETE');
   if (!r.ok) showFlash('ng', '解除に失敗しました');
   await loadNotify();
+}
+
+// ===== コンテナ（中身の表・標準の中身・印刷・CSV） =====
+const CT = { list: [], sel: new Set(), q: '', shown: [], cur: null, view: null, std: null };
+const dateStamp = () => { const d = new Date(); return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`; };
+const nowText = () => { const d = new Date(); return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const eqOf = id => G.equipment.find(e => e.id === id);
+
+async function loadContainers() {
+  const r = await apiFetch('/api/equipment/containers/summary');
+  if (!r) { document.getElementById('ctnList').innerHTML = '<div class="empty">読み込めませんでした</div>'; return; }
+  CT.list = r;
+  renderContainers();
+}
+function ctnBadge(c) {
+  if (!c.has_standard) return '<span class="ctn-tag">標準未登録</span>';
+  return c.missing || c.extra ? `<span class="ctn-tag warn">標準との差: 不足${c.missing}・標準外${c.extra}</span>` : '<span class="ctn-tag ok">標準どおり</span>';
+}
+function renderContainers() {
+  const q = CT.q.trim().toLowerCase();
+  const rows = CT.list.filter(c => !q || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q));
+  CT.shown = rows.map(c => c.id);
+  document.getElementById('ctnCount').textContent = `（${CT.list.length}件）`;
+  document.getElementById('ctnList').innerHTML = rows.map(c => `<div class="crud-row">
+    <input type="checkbox" ${CT.sel.has(c.id) ? 'checked' : ''} onchange="ctnToggle('${esc(c.id)}', this.checked)">
+    <div class="crud-row-info"><div class="crud-row-name">📦 ${esc(c.name)}</div>
+      <div class="crud-row-sub">${esc(c.id)} · ${esc(locName(c.current_loc))} · 中身${c.items}件 ${ctnBadge(c)}</div></div>
+    <button class="crud-edit-btn" onclick="openCtnModal('${esc(c.id)}')">詳細</button>
+    <button class="crud-edit-btn" onclick="printContainers(['${esc(c.id)}'], 'current')">印刷</button></div>`).join('')
+    || '<div class="empty">コンテナがありません</div>';
+  ctnSelState();
+}
+function ctnSelState() {
+  const n = CT.sel.size;
+  document.getElementById('ctnPrintSel').disabled = !n;
+  document.getElementById('ctnCsvSel').disabled = !n;
+  document.getElementById('ctnPrintSel').textContent = n ? `選択を印刷（${n}件）` : '選択を印刷';
+  document.getElementById('ctnCsvSel').textContent = n ? `選択をCSV（${n}件）` : '選択をCSV';
+}
+function ctnToggle(id, on) { on ? CT.sel.add(id) : CT.sel.delete(id); ctnSelState(); }
+function ctnToggleAll(on) { CT.shown.forEach(id => (on ? CT.sel.add(id) : CT.sel.delete(id))); renderContainers(); }
+
+// ----- 詳細 -----
+async function fetchCtn(id) {
+  const [v, d] = await Promise.all([apiFetch(`/api/equipment/${enc(id)}/verify`), apiFetch(`/api/equipment/${enc(id)}/contents?deep=1`)]);
+  return v && d ? { v, items: d.items } : null;
+}
+async function openCtnModal(id) {
+  const view = await fetchCtn(id);
+  if (!view) { showFlash('ng', '読み込めませんでした'); return; }
+  CT.cur = id; CT.view = view; CT.std = null;
+  renderCtnModal();
+  document.getElementById('ctnModal').classList.add('show');
+}
+async function reloadCtn() {
+  const view = await fetchCtn(CT.cur);
+  if (!view) { showFlash('ng', '読み込めませんでした'); return; }
+  CT.view = view; renderCtnModal();
+}
+function closeCtnModal() { closeModalEl('ctnModal'); CT.cur = null; CT.view = null; CT.std = null; loadContainers(); }
+function ctnTable(items) {
+  if (!items.length) return '<div class="empty">中身はありません</div>';
+  return `<div class="ctn-wrap"><table class="ctn-table"><thead><tr><th>機材ID</th><th>機材名</th><th>カテゴリ</th><th>型番</th><th>状態</th><th>備考</th></tr></thead><tbody>${items.map(e => {
+    const d = e.depth || 1;
+    return `<tr><td>${esc(e.id)}</td><td style="padding-left:${8 + (d - 1) * 16}px">${d > 1 ? '└ ' : ''}${e.category === 'コンテナ' ? '📦 ' : ''}${esc(e.name)}${e.inop ? ' ⚠故障' : ''}</td><td>${esc(e.category || '')}</td><td>${esc(e.model_no || '')}</td><td>${esc(eqState(e).label)}</td><td>${esc(e.note || '')}</td></tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+function renderCtnModal() {
+  const v = CT.view.v, c = v.container;
+  document.getElementById('ctnTitle').textContent = `📦 ${c.name}`;
+  let std;
+  if (CT.std) std = ctnStdEditor();
+  else if (v.has_standard) {
+    const miss = v.missing.length ? `<div class="subhd">不足（標準にあるが今は入っていない）${v.missing.length}件</div>${v.missing.map(x => `<div class="crud-row"><div class="crud-row-info"><div class="crud-row-name">${esc(x.name || x.id)}</div><div class="crud-row-sub">${esc(x.id)}${x.exists ? '' : ' · 登録なし'}</div></div></div>`).join('')}` : '';
+    const extra = v.extra.length ? `<div class="subhd">標準外（今は入っているが標準にない）${v.extra.length}件</div>${v.extra.map(x => `<div class="crud-row"><div class="crud-row-info"><div class="crud-row-name">${esc(x.name)}</div><div class="crud-row-sub">${esc(x.id)}</div></div></div>`).join('')}` : '';
+    std = `<div class="hint">標準の中身: ${v.standard.length}件</div>${miss}${extra}${!miss && !extra ? '<div class="hint">標準どおりです。</div>' : ''}`;
+  } else std = '<div class="hint">標準の中身は未登録です。「現在の中身を標準に登録」で、今の中身をそのまま標準にできます。</div>';
+  document.getElementById('ctnBody').innerHTML = `
+    <div class="hint">${esc(c.id)} · ${esc(locName(c.current_loc))} · 中身${v.contents.length}件（入れ子を含めて${CT.view.items.length}件）</div>
+    <div class="subhd">現在の中身</div>${ctnTable(CT.view.items)}
+    <div class="subhd">標準の中身（照合用）</div>${std}
+    ${CT.std ? '' : `<div class="toolbar">
+      <button class="btn btn-ghost" onclick="ctnStdFromCurrent()">現在の中身を標準に登録</button>
+      <button class="btn btn-ghost" onclick="ctnStdEdit()">標準を編集</button>
+      ${v.has_standard ? '<button class="btn btn-ghost" onclick="ctnStdClear()">標準を解除</button>' : ''}</div>`}
+    <div class="subhd">印刷・書き出し</div>
+    <div class="toolbar">
+      <button class="btn btn-primary" onclick="printContainers([CT.cur], 'current')">印刷（現在の中身）</button>
+      ${v.has_standard ? `<button class="btn btn-ghost" onclick="printContainers([CT.cur], 'standard')">印刷（標準の中身）</button>` : ''}
+      <button class="btn btn-ghost" onclick="ctnCsv([CT.cur])">CSV書き出し</button></div>`;
+  if (CT.std) renderCtnStd();
+}
+// ----- 標準の中身 -----
+function ctnStdEditor() {
+  return `<div class="subhd">標準の中身を編集 <span id="ctnStdCount"></span></div>
+    <div id="ctnStdLines" class="scroll-box"></div>
+    <input type="search" id="ctnStdSearch" placeholder="機材を検索して追加（名前・ID・型番）" oninput="renderCtnStdPick()" style="margin-top:8px;">
+    <div id="ctnStdPick"></div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="ctnStdCancel()">キャンセル</button>
+      <button class="crud-btn-save" onclick="ctnStdSave()">標準を保存</button></div>`;
+}
+function ctnStdEdit() { CT.std = { ids: (CT.view.v.standard || []).map(x => x.id) }; renderCtnModal(); }
+function ctnStdCancel() { CT.std = null; renderCtnModal(); }
+function ctnStdName(id) { return eqOf(id)?.name || (CT.view.v.standard || []).find(x => x.id === id)?.name || id; }
+function renderCtnStd() {
+  document.getElementById('ctnStdCount').textContent = `（${CT.std.ids.length}件）`;
+  document.getElementById('ctnStdLines').innerHTML = CT.std.ids.map(id => `<div class="crud-row"><div class="crud-row-info">
+    <div class="crud-row-name">${esc(ctnStdName(id))}</div><div class="crud-row-sub">${esc(id)}</div></div>
+    <button class="crud-edit-btn" onclick="ctnStdRemove('${esc(id)}')">削除</button></div>`).join('') || '<div class="empty">まだありません</div>';
+  renderCtnStdPick();
+}
+function renderCtnStdPick() {
+  const q = document.getElementById('ctnStdSearch').value.trim().toLowerCase();
+  const box = document.getElementById('ctnStdPick');
+  if (!q) { box.innerHTML = ''; return; }
+  const hits = G.equipment.filter(e => e.id !== CT.cur && !CT.std.ids.includes(e.id) &&
+    ((e.name || '').toLowerCase().includes(q) || (e.id || '').toLowerCase().includes(q) || (e.model_no || '').toLowerCase().includes(q)));
+  box.innerHTML = hits.length
+    ? `<div class="pick-list">${hits.slice(0, 8).map(e => `<div class="pick-item" onclick="ctnStdAdd('${esc(e.id)}')">${esc(e.name)} <span class="crud-row-sub">${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}</span></div>`).join('')}
+       ${hits.length > 8 ? `<div class="pick-item" style="cursor:default;color:var(--muted);">ほか${hits.length - 8}件（絞り込んでください）</div>` : ''}</div>`
+    : '<div class="hint">該当する機材がありません（追加済みのものは出ません）</div>';
+}
+function ctnStdAdd(id) { CT.std.ids.push(id); document.getElementById('ctnStdSearch').value = ''; renderCtnStd(); }
+function ctnStdRemove(id) { CT.std.ids = CT.std.ids.filter(x => x !== id); renderCtnStd(); }
+async function ctnStdSave() {
+  const r = await apiRaw(`/api/equipment/${enc(CT.cur)}/standard`, 'PUT', { item_ids: CT.std.ids });
+  if (!r.ok) { showFlash('ng', '保存に失敗しました'); return; }
+  showFlash('ok', `標準の中身を保存しました（${r.data.count}件）`);
+  CT.std = null; await reloadCtn();
+}
+async function ctnStdFromCurrent() {
+  if (!confirm('現在の中身を標準として登録します（今の標準は置き換わります）。よろしいですか？')) return;
+  const r = await apiRaw(`/api/equipment/${enc(CT.cur)}/standard/from-current`, 'POST');
+  if (!r.ok) { showFlash('ng', '登録に失敗しました'); return; }
+  showFlash('ok', `現在の中身を標準に登録しました（${r.data.count}件）`);
+  await reloadCtn();
+}
+async function ctnStdClear() {
+  if (!confirm('標準の中身を解除しますか？')) return;
+  const r = await apiRaw(`/api/equipment/${enc(CT.cur)}/standard`, 'PUT', { item_ids: [] });
+  if (!r.ok) { showFlash('ng', '解除に失敗しました'); return; }
+  showFlash('ok', '標準の中身を解除しました');
+  await reloadCtn();
+}
+// ----- 印刷・CSV -----
+async function ctnFetchRows(id, kind) {
+  if (kind === 'standard') {
+    const s = await apiFetch(`/api/equipment/${enc(id)}/standard`);
+    if (!s) return null;
+    return s.items.map(i => { const e = eqOf(i.id) || {}; return { id: i.id, name: e.name || i.name || i.id, category: e.category, model_no: e.model_no, note: e.note, depth: 1 }; });
+  }
+  const d = await apiFetch(`/api/equipment/${enc(id)}/contents?deep=1`);
+  return d ? d.items : null;
+}
+function ctnInfo(id) {
+  const s = CT.list.find(c => c.id === id), e = eqOf(id);
+  return { id, name: s?.name || e?.name || id, loc: locName(s ? s.current_loc : e?.current_loc) };
+}
+function ctnSheetHtml(info, rows, kind) {
+  const org = G.org ? G.org.name : '';
+  return `<section class="pr-sheet"><h2 class="pr-title">コンテナ内容表（${kind === 'standard' ? '標準の中身' : '現在の中身'}）</h2>
+    <div class="pr-meta"><span>団体: ${esc(org)}</span><span>コンテナ: ${esc(info.name)}（${esc(info.id)}）</span><span>現在地: ${esc(info.loc)}</span><span>印刷日時: ${nowText()}</span></div>
+    <table class="pr-table"><thead><tr><th class="no">No</th><th>機材ID</th><th>機材名</th><th>カテゴリ</th><th>型番</th><th>備考</th><th class="chk">確認</th></tr></thead><tbody>${
+      rows.length ? rows.map((e, i) => `<tr><td class="no">${i + 1}</td><td>${esc(e.id)}</td><td style="padding-left:${2 + ((e.depth || 1) - 1) * 5}mm">${(e.depth || 1) > 1 ? '└ ' : ''}${esc(e.name)}</td><td>${esc(e.category || '')}</td><td>${esc(e.model_no || '')}</td><td>${esc(e.note || '')}</td><td class="chk">□</td></tr>`).join('')
+      : '<tr><td colspan="7" style="text-align:center">（中身なし）</td></tr>'}</tbody></table>
+    <div class="pr-foot">合計 ${rows.length} 件</div></section>`;
+}
+async function preparePrint(ids, kind) {
+  const sheets = [];
+  for (const id of ids) {
+    const rows = await ctnFetchRows(id, kind);
+    if (!rows) { showFlash('ng', '読み込めませんでした'); return false; }
+    sheets.push(ctnSheetHtml(ctnInfo(id), rows, kind));
+  }
+  document.getElementById('printArea').innerHTML = sheets.join('');
+  return true;
+}
+async function printContainers(ids, kind) {
+  if (!ids.length) return;
+  if (!(await preparePrint(ids, kind))) return;
+  window.addEventListener('afterprint', () => { document.getElementById('printArea').innerHTML = ''; }, { once: true });
+  window.print();
+}
+async function ctnCsv(ids) {
+  if (!ids.length) return;
+  const rows = [['コンテナID', 'コンテナ名', 'No', '階層', '機材ID', '機材名', 'カテゴリ', '型番', '状態', '備考']];
+  for (const id of ids) {
+    const items = await ctnFetchRows(id, 'current');
+    if (!items) { showFlash('ng', '読み込めませんでした'); return; }
+    const info = ctnInfo(id);
+    items.forEach((e, i) => rows.push([id, info.name, i + 1, e.depth || 1, e.id, e.name, e.category || '', e.model_no || '', eqState(e).label, e.note || '']));
+  }
+  const org = (G.org && G.org.org_id) || 'org';
+  downloadCsv(ids.length === 1 ? `container_${ids[0]}_${dateStamp()}.csv` : `containers_${org}_${dateStamp()}.csv`, toCsv(rows, true));
 }
 
 // ===== CSV: 共通 =====
