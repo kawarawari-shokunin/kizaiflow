@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<script src="/login.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>団体管理 - KizaiFlow</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+:root {
+  --bg:     #080c14;
+  --bg2:    #0d1220;
+  --bg3:    #111827;
+  --border: #1a2340;
+  --text:   #e2e8f0;
+  --muted:  #4a5568;
+  --ok:     #22c55e;
+  --ok-bg:  rgba(34,197,94,0.15);
+  --warn:   #f59e0b;
+  --warn-bg:rgba(245,158,11,0.15);
+  --ng:     #ef4444;
+  --ng-bg:  rgba(239,68,68,0.15);
+  --blue:   #3b82f6;
+  --side-w: 220px;
+}
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, sans-serif; font-size: 15px; }
+body { display: flex; flex-direction: column; overflow: hidden; }
+
+#topBar { height: 56px; flex-shrink: 0; background: var(--bg2); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; padding: 0 16px; gap: 14px; z-index: 20; }
+#topBar h1 { font-size: 17px; font-weight: bold; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#topBar .back { color: var(--blue); text-decoration: none; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
+#loadingDot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+#loadingDot.ok { background: var(--ok); }
+
+#mobSel { display: none; padding: 10px 16px; background: var(--bg2); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+#layout { flex: 1; display: flex; overflow: hidden; }
+#sideNav { width: var(--side-w); flex-shrink: 0; background: var(--bg2); border-right: 1px solid var(--border); overflow-y: auto; }
+.sn-link { display: flex; align-items: center; gap: 10px; padding: 14px 20px; color: var(--muted); cursor: pointer;
+  border: none; background: transparent; font-size: 14px; text-align: left; width: 100%; border-left: 3px solid transparent; }
+.sn-link.active { color: var(--text); background: var(--bg3); border-left-color: var(--blue); }
+.sn-link .sn-icon { font-size: 18px; width: 22px; text-align: center; flex-shrink: 0; }
+#main { flex: 1; overflow-y: auto; padding: 16px; }
+.sec { display: none; max-width: 860px; }
+.sec.active { display: block; }
+
+.card { background: var(--bg3); border-radius: 10px; padding: 16px; margin-bottom: 12px; }
+.card-title { font-size: 14px; font-weight: bold; margin-bottom: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.card-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.card-hd .card-title { margin-bottom: 0; }
+.hint { font-size: 12px; color: var(--muted); margin: 6px 0 10px; line-height: 1.6; }
+select, input[type="text"], input[type="search"], input[type="password"], input[type="file"] {
+  width: 100%; padding: 10px 12px; background: var(--bg2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; font-size: 15px; min-height: 42px;
+}
+select { -webkit-appearance: none; appearance: none; }
+select:focus, input:focus { outline: none; border-color: var(--blue); }
+.btn { padding: 10px 18px; border: none; border-radius: 8px; font-size: 14px; font-weight: bold; cursor: pointer; min-height: 42px; }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn-primary { background: var(--blue); color: #fff; }
+.btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.toolbar { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.toolbar input { flex: 1 1 180px; }
+.toolbar select { flex: 0 1 180px; }
+
+.crud-row { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); gap: 8px; }
+.crud-row-info { flex: 1; min-width: 0; }
+.crud-row-name { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crud-row-sub  { font-size: 12px; color: var(--muted); }
+.crud-add-btn { padding: 6px 14px; border: 1px solid var(--blue); border-radius: 8px; background: transparent; color: var(--blue); cursor: pointer; font-size: 13px; font-weight: bold; }
+.crud-edit-btn { padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; font-size: 12px; flex-shrink: 0; }
+.crud-del-btn  { padding: 4px 10px; border: 1px solid var(--ng); border-radius: 6px; background: transparent; color: var(--ng); cursor: pointer; font-size: 12px; flex-shrink: 0; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; font-size: 13px; color: var(--muted); }
+.empty { color: var(--muted); padding: 10px 0; }
+
+#eqModal, #locModal, #fmModal { display: none; position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,0.85);
+  align-items: center; justify-content: center; overflow-y: auto; padding: 16px; }
+#eqModal.show, #locModal.show, #fmModal.show { display: flex; }
+.crud-modal-box { background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; padding: 24px; width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; }
+.crud-modal-title { font-size: 18px; font-weight: bold; margin-bottom: 16px; color: var(--blue); }
+.crud-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.crud-field label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.crud-field input, .crud-field select, .crud-field textarea { background: var(--bg3); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); padding: 8px 10px; font-size: 14px; width: 100%; }
+.crud-field textarea { resize: vertical; }
+.crud-modal-btns { display: flex; gap: 10px; margin-top: 16px; }
+.crud-btn-cancel { flex: 1; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; }
+.crud-btn-save { flex: 2; padding: 12px; border: none; border-radius: 8px; background: var(--blue); color: #fff; cursor: pointer; font-size: 14px; font-weight: bold; }
+
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
+.seg-btn { padding: 8px 20px; background: transparent; color: var(--muted); border: none; cursor: pointer; font-size: 14px; font-weight: bold; }
+.seg-btn.active { background: var(--blue); color: #fff; }
+.opt-group { margin: 8px 0 12px; }
+.opt-group .opt-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 4px; }
+.opt-group label { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px 0; cursor: pointer; }
+.opt-group input { width: auto; min-height: 0; }
+.sum { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.chip { font-size: 13px; padding: 4px 10px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--border); }
+.chip.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+.chip.ng { background: var(--ng-bg); color: var(--ng); border-color: var(--ng); }
+.tbl-wrap { overflow-x: auto; margin: 8px 0; }
+table.pv { border-collapse: collapse; width: 100%; font-size: 12px; }
+table.pv th, table.pv td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+table.pv th { color: var(--muted); font-weight: normal; }
+.msg-list { font-size: 12px; margin: 6px 0; line-height: 1.7; }
+.msg-list.ng { color: var(--ng); }
+.msg-list.warn { color: var(--warn); }
+.prog-wrap { background: var(--border); border-radius: 6px; height: 10px; overflow: hidden; margin: 8px 0 4px; }
+.prog-fill { height: 100%; width: 0; background: var(--blue); border-radius: 6px; transition: width .3s; }
+
+#flashMsg { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 12px 24px; border-radius: 10px; font-size: 15px;
+  font-weight: bold; display: none; z-index: 500; max-width: 90vw; text-align: center; }
+#flashMsg.ok   { background: #0f2a1a; color: var(--ok);   border: 1px solid var(--ok); }
+#flashMsg.warn { background: #2a210f; color: var(--warn); border: 1px solid var(--warn); }
+#flashMsg.ng   { background: #2a1010; color: var(--ng);   border: 1px solid var(--ng); }
+
+@media (max-width: 767px) {
+  #sideNav { display: none; }
+  #mobSel { display: block; }
+  #main { padding: 12px; }
+}
+</style>
+</head>
+<body>
+
+<div id="topBar">
+  <a class="back" href="/">← 現場画面</a>
+  <h1>団体管理 <span class="kf-org" data-kf-org></span></h1>
+  <div id="loadingDot" title="接続状態"></div>
+</div>
+<div id="mobSel"><select id="sectionSel" onchange="showSection(this.value)"></select></div>
+
+<div id="layout">
+  <nav id="sideNav"></nav>
+  <div id="main">
+
+    <section class="sec" id="sec-org">
+      <div class="card">
+        <div class="card-title">団体設定</div>
+        <div id="orgSettings"><div class="empty">読み込み中...</div></div>
+      </div>
+    </section>
+
+    <section class="sec" id="sec-eq">
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">機材 <span id="eqCount" style="text-transform:none;"></span></div>
+          <button class="crud-add-btn" onclick="openEqModal()">＋ 追加</button>
+        </div>
+        <div class="toolbar">
+          <input type="search" id="eqSearch" placeholder="名前・ID・型番で検索..." oninput="EQ.page = 0; renderEq()">
+          <select id="eqCatFilter" onchange="EQ.page = 0; renderEq()"></select>
+        </div>
+        <div id="eqList"></div>
+        <div class="pager" id="eqPager"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="sec-loc">
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">拠点 <span id="locCount" style="text-transform:none;"></span></div>
+          <button class="crud-add-btn" onclick="openLocModal()">＋ 追加</button>
+        </div>
+        <div id="locList"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="sec-op">
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">作業者</div>
+          <button class="crud-add-btn" onclick="openOpForm()">＋ 追加</button>
+        </div>
+        <div id="opList"></div>
+      </div>
+    </section>
+
+    <section class="sec" id="sec-csv">
+      <div class="card">
+        <div class="card-title">書き出し</div>
+        <div class="row-btns">
+          <button class="btn btn-primary" onclick="exportEquipmentCsv()">機材をCSVで書き出し（<span id="expEqCount">0</span>件）</button>
+          <button class="btn btn-ghost" onclick="exportLocationsCsv()">拠点をCSVで書き出し（<span id="expLocCount">0</span>件）</button>
+        </div>
+        <div class="hint">UTF-8（BOM付き）なのでExcelでそのまま開けます。GAS版と同じ列順で、書き出したCSVはそのまま取り込み直せます。</div>
+      </div>
+      <div class="card">
+        <div class="card-title">取り込み</div>
+        <div class="seg">
+          <button class="seg-btn active" id="impKindEq" onclick="setImpKind('equipment')">機材</button>
+          <button class="seg-btn" id="impKindLoc" onclick="setImpKind('locations')">拠点</button>
+        </div>
+        <div class="hint" id="impHint"></div>
+        <div class="crud-field"><label>CSVファイル</label><input type="file" id="impFile" accept=".csv,text/csv" onchange="onImpFile(this.files[0])"></div>
+        <div id="impOpts"></div>
+        <div id="impPreview"></div>
+        <div class="row-btns"><button class="btn btn-primary" id="impRun" onclick="runImport()" disabled>取り込む</button></div>
+        <div id="impProg" style="display:none;">
+          <div class="prog-wrap"><div class="prog-fill" id="impBar"></div></div>
+          <div class="hint" id="impProgTxt"></div>
+        </div>
+        <div id="impResult"></div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<div id="flashMsg"></div>
+
+<!-- 汎用フォームモーダル -->
+<div id="fmModal">
+  <div class="crud-modal-box">
+    <div class="crud-modal-title" id="fmTitle"></div>
+    <div id="fmBody"></div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeForm()">キャンセル</button>
+      <button class="crud-btn-save" onclick="submitForm()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 機材フォームモーダル -->
+<div id="eqModal">
+  <div class="crud-modal-box">
+    <div class="crud-modal-title" id="eqModalTitle">機材を追加</div>
+    <div class="crud-field">
+      <label>ID（自動発番）</label>
+      <div id="eqIdPreview" style="font-family:monospace; font-size:15px; font-weight:bold; color:var(--blue); padding:6px 0;"></div>
+    </div>
+    <div class="crud-field">
+      <label>名前 *</label>
+      <input id="eqName" placeholder="機材名" />
+    </div>
+    <div class="crud-field">
+      <label>カテゴリ</label>
+      <select id="eqCategory" onchange="onEqCategoryChange()"></select>
+      <input id="eqCategoryOther" placeholder="新しいカテゴリ名（IDは EQP-… になります）" style="display:none; margin-top:6px;" oninput="updateEqIdPreview()" />
+    </div>
+    <div id="eqCableRow" style="display:none;">
+      <div class="crud-field"><label>端子A</label><select id="eqConnA" onchange="updateEqIdPreview()"></select></div>
+      <div class="crud-field"><label>端子B</label><select id="eqConnB" onchange="updateEqIdPreview()"></select></div>
+      <div class="crud-field"><label>長さ</label><select id="eqLength" onchange="updateEqIdPreview()"></select></div>
+    </div>
+    <div class="crud-field">
+      <label>型番</label>
+      <input id="eqModel" placeholder="任意" />
+    </div>
+    <div class="crud-field">
+      <label>バーコード</label>
+      <input id="eqBarcode" placeholder="バーコード値" />
+    </div>
+    <div class="crud-field">
+      <label>現在拠点</label>
+      <select id="eqLoc"><option value="">-- 未設定 --</option></select>
+    </div>
+    <div class="crud-field" style="flex-direction:row; align-items:center; gap:10px;">
+      <input type="checkbox" id="eqInop" style="width:18px; height:18px; cursor:pointer;" />
+      <label for="eqInop" style="margin-bottom:0; cursor:pointer;">故障中（使用不可）</label>
+    </div>
+    <div class="crud-field">
+      <label>備考</label>
+      <textarea id="eqNote" rows="2" placeholder="故障内容など"></textarea>
+    </div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeEqModal()">キャンセル</button>
+      <button class="crud-btn-save" onclick="saveEq()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 拠点フォームモーダル -->
+<div id="locModal">
+  <div class="crud-modal-box">
+    <div class="crud-modal-title" id="locModalTitle">拠点を追加</div>
+    <div class="crud-field" id="locIdField">
+      <label>ID</label>
+      <input id="locId" />
+    </div>
+    <div class="crud-field">
+      <label>名前 *</label>
+      <input id="locName" placeholder="拠点名" />
+    </div>
+    <div class="crud-field">
+      <label>種別</label>
+      <select id="locType"></select>
+    </div>
+    <div class="crud-field">
+      <label>バーコード</label>
+      <input id="locBarcode" placeholder="バーコード値" />
+    </div>
+    <div class="crud-modal-btns">
+      <button class="crud-btn-cancel" onclick="closeLocModal()">キャンセル</button>
+      <button class="crud-btn-save" onclick="saveLoc()">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '';
+const enc = encodeURIComponent;
+const G = { equipment: [], locations: [], operators: [], org: null };
+const EQ = { page: 0, size: 50 };
+const SECTIONS = [
+  { k: 'org', icon: '⚙️', t: '団体設定' },
+  { k: 'eq',  icon: '🎛', t: '機材' },
+  { k: 'loc', icon: '📍', t: '拠点' },
+  { k: 'op',  icon: '👤', t: '作業者' },
+  { k: 'csv', icon: '📥', t: 'データ移行（CSV）' },
+];
+
+// ===== 共通 =====
+function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+let _flashTimer = null;
+function showFlash(type, msg) {
+  const el = document.getElementById('flashMsg');
+  el.className = type; el.textContent = msg; el.style.display = 'block';
+  if (_flashTimer) clearTimeout(_flashTimer);
+  _flashTimer = setTimeout(() => { el.style.display = 'none'; }, 2500);
+}
+async function apiFetch(path, method = 'GET', body = null) {
+  try {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body) opts.body = JSON.stringify(body);
+    const res = await fetch(API + path, opts);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch { return null; }
+}
+
+// ===== 初期化・セクション切替 =====
+async function loadAll() {
+  const d = await apiFetch('/api/init');
+  if (!d) return false;
+  G.equipment = d.equipment || [];
+  G.locations = d.locations || [];
+  G.operators = d.operators || [];
+  return true;
+}
+function renderAll() {
+  renderEq(); renderLoc(); renderOps(); renderCsvCounts();
+}
+function showSection(k) {
+  if (!SECTIONS.some(s => s.k === k)) k = 'org';
+  SECTIONS.forEach(s => document.getElementById('sec-' + s.k).classList.toggle('active', s.k === k));
+  document.querySelectorAll('#sideNav .sn-link').forEach(b => b.classList.toggle('active', b.dataset.k === k));
+  document.getElementById('sectionSel').value = k;
+  history.replaceState(null, '', '#' + k);
+}
+window.onload = async function () {
+  document.getElementById('sideNav').innerHTML = SECTIONS.map(s =>
+    `<button class="sn-link" data-k="${s.k}" onclick="showSection('${s.k}')"><span class="sn-icon">${s.icon}</span>${esc(s.t)}</button>`).join('');
+  document.getElementById('sectionSel').innerHTML = SECTIONS.map(s => `<option value="${s.k}">${s.icon} ${esc(s.t)}</option>`).join('');
+  showSection(location.hash.slice(1));
+  setImpKind('equipment');
+  const ok = await loadAll();
+  if (!ok) { showFlash('ng', '読み込めませんでした'); return; }
+  renderAll();
+  await loadOrg();
+  document.getElementById('loadingDot').classList.add('ok');
+};
+
+// ===== 汎用フォーム =====
+let _fm = null;
+function openForm(title, fields, onSave) {
+  _fm = { fields, onSave };
+  document.getElementById('fmTitle').textContent = title;
+  document.getElementById('fmBody').innerHTML = fields.map((f, i) =>
+    `<div class="crud-field"><label>${esc(f.label)}${f.required ? ' *' : ''}</label>
+      <input type="${f.type || 'text'}" id="fm_${i}" value="${esc(f.value)}"${f.type === 'password' ? ' autocomplete="off"' : ''}></div>`).join('');
+  document.getElementById('fmModal').classList.add('show');
+  setTimeout(() => document.getElementById('fm_0')?.focus(), 50);
+}
+function closeForm() { document.getElementById('fmModal').classList.remove('show'); _fm = null; }
+async function submitForm() {
+  if (!_fm) return;
+  const vals = {};
+  _fm.fields.forEach((f, i) => { vals[f.key] = document.getElementById('fm_' + i).value.trim(); });
+  for (const f of _fm.fields) {
+    if (f.required && !vals[f.key]) { showFlash('ng', `${f.label}は必須です`); return; }
+  }
+  if (await _fm.onSave(vals) !== false) closeForm();
+}
+
+// ===== 団体設定 =====
+async function loadOrg() {
+  const r = await apiFetch('/api/org');
+  if (r) { G.org = r; renderOrg(); }
+  else document.getElementById('orgSettings').innerHTML = '<div class="empty">読み込めませんでした</div>';
+}
+function renderOrg() {
+  const o = G.org;
+  document.getElementById('orgSettings').innerHTML = `
+    <div class="crud-row"><div class="crud-row-info">
+      <div class="crud-row-sub">団体ID</div><div class="crud-row-name">${esc(o.org_id)}</div></div></div>
+    <div class="crud-row"><div class="crud-row-info">
+      <div class="crud-row-sub">URL</div><div class="crud-row-name" style="font-size:13px; word-break:break-all; white-space:normal;">${esc(location.host)}</div></div></div>
+    <div class="crud-row"><div class="crud-row-info">
+      <div class="crud-row-sub">団体名</div><div class="crud-row-name">${esc(o.name)}</div></div>
+      <button class="crud-edit-btn" onclick="openOrgNameForm()">編集</button></div>
+    <div class="crud-row"><div class="crud-row-info">
+      <div class="crud-row-sub">パスワード</div>
+      <div class="crud-row-name" style="white-space:normal;">${o.hasPassword ? '🔒 設定あり' : '未設定（URLを知っていれば誰でもアクセスできます）'}</div></div>
+      ${o.hasPassword
+        ? `<button class="crud-edit-btn" onclick="openPasswordForm('change')">変更</button><button class="crud-del-btn" onclick="openPasswordForm('remove')">解除</button>`
+        : `<button class="crud-edit-btn" onclick="openPasswordForm('set')">設定</button>`}
+    </div>`;
+}
+function openOrgNameForm() {
+  openForm('団体名を編集', [{ key: 'name', label: '団体名', required: true, value: G.org.name }], async v => {
+    if (!await apiFetch('/api/org', 'PUT', v)) { showFlash('ng', '更新に失敗しました'); return false; }
+    G.org.name = v.name; renderOrg();
+    document.querySelectorAll('[data-kf-org]').forEach(el => { el.textContent = v.name; });
+    showFlash('ok', '更新しました');
+  });
+}
+function openPasswordForm(mode) {
+  const f = [];
+  if (mode !== 'set') f.push({ key: 'current', label: '現在のパスワード', type: 'password', required: true, value: '' });
+  if (mode !== 'remove') {
+    f.push({ key: 'next', label: '新しいパスワード（6文字以上）', type: 'password', required: true, value: '' });
+    f.push({ key: 'confirm', label: '新しいパスワード（確認）', type: 'password', required: true, value: '' });
+  }
+  const title = { set: 'パスワードを設定', change: 'パスワードを変更', remove: 'パスワードを解除' }[mode];
+  openForm(title, f, async v => {
+    if (mode !== 'remove') {
+      if (v.next.length < 6) { showFlash('ng', '新しいパスワードは6文字以上にしてください'); return false; }
+      if (v.next !== v.confirm) { showFlash('ng', '確認用のパスワードが一致しません'); return false; }
+    } else if (!confirm('パスワードを解除すると、URLを知っていれば誰でもアクセスできます。解除しますか？')) {
+      return false;
+    }
+    let res;
+    try {
+      res = await fetch('/api/org/password', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(mode === 'remove' ? { current_password: v.current, remove: true } : { current_password: v.current, new_password: v.next }),
+      });
+    } catch { showFlash('ng', '通信に失敗しました'); return false; }
+    if (!res.ok) {
+      showFlash('ng', res.status === 403 ? '現在のパスワードが違います'
+        : res.status === 429 ? '試行回数が多すぎます。しばらくしてからやり直してください'
+        : res.status === 400 ? '入力内容を確認してください' : `失敗しました（${res.status}）`);
+      return false;
+    }
+    const r = await res.json();
+    G.org.hasPassword = !!r.hasPassword; renderOrg();
+    showFlash('ok', mode === 'remove' ? 'パスワードを解除しました' : mode === 'set' ? 'パスワードを設定しました' : 'パスワードを変更しました');
+  });
+}
+
+// ===== 機材（一覧・ページング） =====
+function locName(id) { return G.locations.find(l => l.id === id)?.name || id || '不明'; }
+function renderEq() {
+  const sel = document.getElementById('eqCatFilter'), cur = sel.value;
+  const cats = [...new Set(G.equipment.map(e => e.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
+  sel.innerHTML = '<option value="">すべてのカテゴリ</option>' + cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  sel.value = cats.includes(cur) ? cur : '';
+
+  const q = document.getElementById('eqSearch').value.trim().toLowerCase();
+  const cat = sel.value;
+  const list = G.equipment.filter(e =>
+    (!cat || e.category === cat) &&
+    (!q || (e.name || '').toLowerCase().includes(q) || (e.id || '').toLowerCase().includes(q) || (e.model_no || '').toLowerCase().includes(q)));
+  const pages = Math.max(1, Math.ceil(list.length / EQ.size));
+  if (EQ.page >= pages) EQ.page = pages - 1;
+  const from = EQ.page * EQ.size, part = list.slice(from, from + EQ.size);
+
+  document.getElementById('eqCount').textContent = `（${list.length}件${list.length !== G.equipment.length ? ' / 全' + G.equipment.length + '件' : ''}）`;
+  document.getElementById('eqList').innerHTML = part.map(e => `<div class="crud-row">
+      <div class="crud-row-info">
+        <div class="crud-row-name">${e.inop ? '<span style="color:var(--ng);">⚠ </span>' : ''}${esc(e.name)}</div>
+        <div class="crud-row-sub">${esc(e.id)} · ${esc(locName(e.current_loc))}${e.category ? ' · ' + esc(e.category) : ''}${e.model_no ? ' · ' + esc(e.model_no) : ''}</div>
+      </div>
+      <button class="crud-edit-btn" onclick="openEqModal(G.equipment.find(x=>x.id==='${esc(e.id)}'))">編集</button>
+      <button class="crud-del-btn" onclick="deleteEq('${esc(e.id)}')">削除</button>
+    </div>`).join('') || '<div class="empty">データなし</div>';
+  document.getElementById('eqPager').innerHTML = list.length <= EQ.size ? '' :
+    `<button class="btn btn-ghost" ${EQ.page === 0 ? 'disabled' : ''} onclick="EQ.page--; renderEq()">‹ 前へ</button>
+     <span>${from + 1}–${Math.min(from + EQ.size, list.length)} / ${list.length}件（${EQ.page + 1}/${pages}ページ）</span>
+     <button class="btn btn-ghost" ${EQ.page >= pages - 1 ? 'disabled' : ''} onclick="EQ.page++; renderEq()">次へ ›</button>`;
+}
+
+// ===== 機材CRUD =====
+let _eqEditId = null;
+const EQ_CATEGORY_PREFIX = {
+  'マイク': 'MIC', 'ケーブル': 'CAB', 'アンプ': 'AMP', 'スピーカー': 'SPK', 'ミキサー': 'MXR', 'プレーヤー': 'PLY',
+  'レコーダー': 'REC', 'カメラ': 'CAM', 'ライト': 'LGT', 'スタンド': 'STD', 'コンテナ': 'CON', '機材': 'EQP',
+};
+const CABLE_CONNECTOR = {
+  X: 'XLR', T: 'TRS 6.3mm', S: 'TS 6.3mm（ライン）', F: 'TS 6.3mm（スピーカー）', K: 'Speakon',
+  M: 'ステレオミニ 3.5mm', m: 'モノミニ 3.5mm', R: 'RCA', B: 'BNC', N: 'N型', A: 'SMA', P: '裸線/バナナ',
+  D: 'DMX', H: 'HDMI', V: 'VGA/D-Sub', L: 'LAN', U: 'USB', W: '電源',
+};
+const CABLE_LENGTH = (() => {
+  const o = { '0': '〜1m未満（パッチ）' };
+  for (let i = 1; i <= 9; i++) o[String(i)] = i + 'm';
+  'ABCDE'.split('').forEach((c, i) => { o[c] = (10 + i) + 'm'; });
+  o['F'] = '15m以上';
+  return o;
+})();
+
+function eqSelectedCategory() {
+  const v = document.getElementById('eqCategory').value;
+  return v === '__other__' ? document.getElementById('eqCategoryOther').value.trim() : v;
+}
+function onEqCategoryChange() {
+  document.getElementById('eqCategoryOther').style.display = document.getElementById('eqCategory').value === '__other__' ? '' : 'none';
+  document.getElementById('eqCableRow').style.display = (!_eqEditId && eqSelectedCategory() === 'ケーブル') ? '' : 'none';
+  updateEqIdPreview();
+}
+function updateEqIdPreview() {
+  const el = document.getElementById('eqIdPreview');
+  if (_eqEditId) { el.textContent = _eqEditId; return; }
+  const cat = eqSelectedCategory();
+  let prefix;
+  if (cat === 'ケーブル') {
+    const a = document.getElementById('eqConnA').value, b = document.getElementById('eqConnB').value, l = document.getElementById('eqLength').value;
+    prefix = (a && b && l) ? a + b + l : EQ_CATEGORY_PREFIX['ケーブル'];
+  } else {
+    prefix = EQ_CATEGORY_PREFIX[cat] || 'EQP';
+  }
+  let max = 0;
+  G.equipment.forEach(e => {
+    if (e.id.startsWith(prefix + '-')) {
+      const n = parseInt(e.id.slice(prefix.length + 1), 10);
+      if (!isNaN(n) && n > max) max = n;
+    }
+  });
+  el.textContent = `${prefix}-${String(max + 1).padStart(3, '0')}（予定）`;
+}
+function openEqModal(eq = null) {
+  _eqEditId = eq ? eq.id : null;
+  document.getElementById('eqModalTitle').textContent = eq ? '機材を編集' : '機材を追加';
+  document.getElementById('eqName').value     = eq?.name     || '';
+  document.getElementById('eqModel').value    = eq?.model_no || '';
+  document.getElementById('eqBarcode').value  = eq?.barcode  || '';
+  document.getElementById('eqNote').value     = eq?.note     || '';
+  document.getElementById('eqInop').checked   = !!(eq?.inop);
+
+  const cats = new Set(Object.keys(EQ_CATEGORY_PREFIX));
+  G.equipment.forEach(e => { if (e.category) cats.add(e.category); });
+  const cur = eq?.category || '';
+  document.getElementById('eqCategory').innerHTML = '<option value="">-- 選択 --</option>' +
+    [...cats].map(c => `<option value="${esc(c)}"${cur === c ? ' selected' : ''}>${esc(c)}${EQ_CATEGORY_PREFIX[c] ? '（' + EQ_CATEGORY_PREFIX[c] + '）' : ''}</option>`).join('') +
+    '<option value="__other__">その他（新しいカテゴリ）…</option>';
+  document.getElementById('eqCategoryOther').value = '';
+  const opts = obj => Object.entries(obj).map(([k, v]) => `<option value="${esc(k)}">${esc(k)} – ${esc(v)}</option>`).join('');
+  document.getElementById('eqConnA').innerHTML = '<option value="">--</option>' + opts(CABLE_CONNECTOR);
+  document.getElementById('eqConnB').innerHTML = '<option value="">--</option>' + opts(CABLE_CONNECTOR);
+  document.getElementById('eqLength').innerHTML = '<option value="">--</option>' + opts(CABLE_LENGTH);
+
+  document.getElementById('eqLoc').innerHTML = '<option value="">-- 未設定 --</option>' +
+    G.locations.map(l => `<option value="${esc(l.id)}"${eq?.current_loc === l.id ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
+  onEqCategoryChange();
+  document.getElementById('eqModal').classList.add('show');
+}
+function closeEqModal() { document.getElementById('eqModal').classList.remove('show'); }
+async function saveEq() {
+  const name = document.getElementById('eqName').value.trim();
+  if (!name) { showFlash('ng', '名前は必須です'); return; }
+  if (document.getElementById('eqCategory').value === '__other__' && !eqSelectedCategory()) { showFlash('ng', 'カテゴリ名を入力してください'); return; }
+  const body = {
+    name,
+    category:    eqSelectedCategory(),
+    model_no:    document.getElementById('eqModel').value.trim(),
+    barcode:     document.getElementById('eqBarcode').value.trim(),
+    current_loc: document.getElementById('eqLoc').value,
+    inop:        document.getElementById('eqInop').checked,
+    note:        document.getElementById('eqNote').value.trim(),
+  };
+  let newId = '';
+  if (_eqEditId) {
+    const res = await apiFetch(`/api/equipment/${enc(_eqEditId)}`, 'PUT', body);
+    if (!res) { showFlash('ng', '更新に失敗しました'); return; }
+    const idx = G.equipment.findIndex(e => e.id === _eqEditId);
+    if (idx >= 0) G.equipment[idx] = { ...G.equipment[idx], ...body };
+  } else {
+    const payload = { ...body, home_loc: body.current_loc };
+    if (body.category === 'ケーブル') {
+      payload.cable_conn_a = document.getElementById('eqConnA').value;
+      payload.cable_conn_b = document.getElementById('eqConnB').value;
+      payload.cable_length = document.getElementById('eqLength').value;
+    }
+    const res = await apiFetch('/api/equipment', 'POST', payload);
+    if (!res || !res.id) { showFlash('ng', '追加に失敗しました'); return; }
+    newId = res.id;
+    G.equipment.push({ ...body, id: newId, home_loc: body.current_loc, status: '在庫', parent_id: '', barcode: body.barcode || newId });
+  }
+  const wasEdit = !!_eqEditId;
+  closeEqModal();
+  renderEq(); renderCsvCounts();
+  showFlash('ok', wasEdit ? '更新しました' : `追加しました（${newId}）`);
+}
+async function deleteEq(id) {
+  if (!confirm(`「${G.equipment.find(e => e.id === id)?.name || id}」を削除しますか？`)) return;
+  const res = await apiFetch(`/api/equipment/${enc(id)}`, 'DELETE');
+  if (!res) { showFlash('ng', '削除に失敗しました'); return; }
+  G.equipment = G.equipment.filter(e => e.id !== id);
+  renderEq(); renderCsvCounts();
+  showFlash('ok', '削除しました');
+}
+
+// ===== 拠点CRUD =====
+const LOC_TYPES = [
+  { v: 'permanent', t: '部室・倉庫' },
+  { v: 'venue',     t: '外部（会場・ホテルなど）' },
+  { v: 'vehicle',   t: '機材車' },
+  { v: 'cart',      t: '台車' },
+  { v: 'storage',   t: '収納（棚・ケース）' },
+];
+const locTypeLabel = t => LOC_TYPES.find(x => x.v === t)?.t || t || '種別なし';
+function renderLoc() {
+  document.getElementById('locCount').textContent = `（${G.locations.length}件）`;
+  document.getElementById('locList').innerHTML = G.locations.map(l => `<div class="crud-row">
+      <div class="crud-row-info">
+        <div class="crud-row-name">${esc(l.name)}</div>
+        <div class="crud-row-sub">${esc(locTypeLabel(l.type))} · ${esc(l.id)}</div>
+      </div>
+      <button class="crud-edit-btn" onclick="openLocModal(G.locations.find(x=>x.id==='${esc(l.id)}'))">編集</button>
+      <button class="crud-del-btn" onclick="deleteLoc('${esc(l.id)}')">削除</button>
+    </div>`).join('') || '<div class="empty">データなし</div>';
+}
+function fillLocTypeSelect(cur) {
+  const list = [...LOC_TYPES];
+  if (cur !== undefined && !list.some(x => x.v === cur)) list.push({ v: cur, t: cur ? cur + '（旧）' : '（未設定）' });
+  const sel = document.getElementById('locType');
+  sel.innerHTML = list.map(x => `<option value="${esc(x.v)}">${esc(x.t)}</option>`).join('');
+  sel.value = cur !== undefined ? cur : 'permanent';
+}
+let _locEditId = null;
+function openLocModal(loc = null) {
+  _locEditId = loc ? loc.id : null;
+  document.getElementById('locModalTitle').textContent = loc ? '拠点を編集' : '拠点を追加';
+  document.getElementById('locIdField').style.display = loc ? '' : 'none';
+  const idEl = document.getElementById('locId');
+  idEl.value = loc ? loc.id : '';
+  idEl.disabled = true;
+  document.getElementById('locName').value    = loc?.name    || '';
+  fillLocTypeSelect(loc ? (loc.type || '') : undefined);
+  document.getElementById('locBarcode').value = loc?.barcode || '';
+  document.getElementById('locModal').classList.add('show');
+}
+function closeLocModal() { document.getElementById('locModal').classList.remove('show'); }
+async function saveLoc() {
+  const name = document.getElementById('locName').value.trim();
+  if (!name) { showFlash('ng', '名前は必須です'); return; }
+  const body = {
+    name,
+    type:    document.getElementById('locType').value,
+    barcode: document.getElementById('locBarcode').value.trim(),
+  };
+  const wasEdit = !!_locEditId;
+  if (wasEdit) {
+    const res = await apiFetch(`/api/locations/${enc(_locEditId)}`, 'PUT', body);
+    if (!res) { showFlash('ng', '更新に失敗しました'); return; }
+    const idx = G.locations.findIndex(l => l.id === _locEditId);
+    if (idx >= 0) G.locations[idx] = { ...G.locations[idx], ...body };
+  } else {
+    const res = await apiFetch('/api/locations', 'POST', body);
+    if (!res) { showFlash('ng', '追加に失敗しました'); return; }
+    G.locations.push({ id: res.id, ...body, note: '' });
+  }
+  closeLocModal();
+  renderLoc(); renderEq(); renderCsvCounts();
+  showFlash('ok', wasEdit ? '更新しました' : '追加しました');
+}
+async function deleteLoc(id) {
+  const loc = G.locations.find(l => l.id === id);
+  const n = G.equipment.filter(e => e.current_loc === id || e.home_loc === id).length;
+  const warn = n ? `\nこの拠点を現在地・定置場所にしている機材が${n}件あります。` : '';
+  if (!confirm(`「${loc?.name || id}」を削除しますか？\nチェックポイントや機材からの参照は残り、拠点名の代わりにIDが表示されます。${warn}`)) return;
+  const res = await apiFetch(`/api/locations/${enc(id)}`, 'DELETE');
+  if (!res) { showFlash('ng', '削除に失敗しました'); return; }
+  G.locations = G.locations.filter(l => l.id !== id);
+  renderLoc(); renderEq(); renderCsvCounts();
+  showFlash('ok', '削除しました');
+}
+
+// ===== 作業者CRUD =====
+function renderOps() {
+  document.getElementById('opList').innerHTML = G.operators.map(o => `<div class="crud-row">
+    <div class="crud-row-info"><div class="crud-row-name">${esc(o.name)}</div><div class="crud-row-sub">${esc(o.id)}</div></div>
+    <button class="crud-edit-btn" onclick="openOpForm(G.operators.find(x=>x.id==='${esc(o.id)}'))">編集</button>
+    <button class="crud-del-btn" onclick="deleteOp('${esc(o.id)}')">削除</button>
+  </div>`).join('') || '<div class="empty">データなし</div>';
+}
+function openOpForm(op = null) {
+  openForm(op ? '作業者を編集' : '作業者を追加', [
+    { key: 'name', label: '名前', required: true, value: op?.name || '' },
+  ], async v => {
+    if (op) {
+      if (!await apiFetch(`/api/operators/${enc(op.id)}`, 'PUT', v)) { showFlash('ng', '更新に失敗しました'); return false; }
+      op.name = v.name;
+    } else {
+      const r = await apiFetch('/api/operators', 'POST', v);
+      if (!r) { showFlash('ng', '追加に失敗しました'); return false; }
+      G.operators.push({ id: r.id, name: v.name });
+    }
+    G.operators.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+    renderOps();
+    showFlash('ok', op ? '更新しました' : '追加しました');
+  });
+}
+async function deleteOp(id) {
+  if (!confirm(`「${G.operators.find(o => o.id === id)?.name || id}」を削除しますか？`)) return;
+  if (!await apiFetch(`/api/operators/${enc(id)}`, 'DELETE')) { showFlash('ng', '削除に失敗しました'); return; }
+  G.operators = G.operators.filter(o => o.id !== id);
+  renderOps();
+  showFlash('ok', '削除しました');
+}
+
+// ===== CSV: 共通 =====
+function renderCsvCounts() {
+  document.getElementById('expEqCount').textContent = G.equipment.length;
+  document.getElementById('expLocCount').textContent = G.locations.length;
+}
+function csvCell(v) {
+  v = String(v ?? '');
+  return /[",\r\n]/.test(v) || /^\s|\s$/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+function toCsv(rows) { return rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'; }
+function downloadCsv(name, text) {
+  const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function parseCsv(text) {
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  const rows = []; let row = [], cell = '', inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else inQ = false; }
+      else cell += ch;
+    } else if (ch === '"' && cell === '') inQ = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); cell = ''; rows.push(row); row = [];
+    } else cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim() !== ''));
+}
+function pad2(n) { return String(n).padStart(2, '0'); }
+function toJst(iso) {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return '';
+  return new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+}
+// 'yyyy-MM-dd HH:mm(:ss)' / 'yyyy/M/d H:mm' はJST、それ以外(ISO等)はそのまま解釈。空は ''、解釈不能は null
+function parseDate(s) {
+  s = String(s || '').trim();
+  if (!s) return '';
+  const m = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(s);
+  if (m) return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0) - 9, +(m[5] || 0), +(m[6] || 0))).toISOString();
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+}
+
+// ===== CSV: 書き出し =====
+const EQ_EXPORT_HEAD = ['ID', 'バーコード', '機材名', 'カテゴリ', 'タグ', '定置場所', '現在地', '状態', 'メモ', '登録日', '親コンテナID', '型番', 'inop'];
+const LOC_EXPORT_HEAD = ['ID', '名前', '種別', 'バーコード', 'メモ'];
+const LOC_TYPE_EXPORT = { permanent: '部室', venue: '外部', vehicle: '機材車', cart: '台車', storage: '収納' };
+function stamp() { const d = new Date(Date.now() + 9 * 3600 * 1000); return d.toISOString().slice(0, 10).replace(/-/g, ''); }
+function exportEquipmentCsv() {
+  const rows = [EQ_EXPORT_HEAD, ...G.equipment.map(e => [
+    e.id, e.barcode, e.name, e.category, e.tags, e.home_loc, e.current_loc, e.status, e.note,
+    toJst(e.created_at), e.parent_id, e.model_no, e.inop ? 'TRUE' : '',
+  ])];
+  downloadCsv(`equipment_${G.org?.org_id || 'org'}_${stamp()}.csv`, toCsv(rows));
+}
+function exportLocationsCsv() {
+  const rows = [LOC_EXPORT_HEAD, ...G.locations.map(l => [l.id, l.name, LOC_TYPE_EXPORT[l.type] || l.type, l.barcode, l.note])];
+  downloadCsv(`locations_${G.org?.org_id || 'org'}_${stamp()}.csv`, toCsv(rows));
+}
+
+// ===== CSV: 取り込み =====
+const EQ_COLS = {
+  'id': 'id', 'バーコード': 'barcode', 'barcode': 'barcode', '機材名': 'name', '名前': 'name', 'name': 'name',
+  'カテゴリ': 'category', 'category': 'category', 'タグ': 'tags', 'tags': 'tags',
+  '定置場所': 'home_loc', 'home_loc': 'home_loc', '現在地': 'current_loc', 'current_loc': 'current_loc',
+  '状態': 'status', 'status': 'status', 'メモ': 'note', '備考': 'note', 'note': 'note',
+  '登録日': 'created_at', 'created_at': 'created_at', '親コンテナid': 'parent_id', 'parent_id': 'parent_id',
+  '型番': 'model_no', 'model_no': 'model_no', 'inop': 'inop', '故障': 'inop',
+};
+const LOC_COLS = {
+  'id': 'id', '名前': 'name', '拠点名': 'name', 'name': 'name', '種別': 'type', 'type': 'type',
+  'バーコード': 'barcode', 'barcode': 'barcode', 'メモ': 'note', '備考': 'note', 'note': 'note',
+};
+const GAS_EQ_HEAD = ['id', 'バーコード', '機材名', 'カテゴリ', 'タグ', '定置場所', '現在地', '状態', 'メモ', '登録日'];
+const GAS_EQ_TAIL = ['parent_id', 'model_no', 'inop'];
+const LOC_TYPE_JP = {
+  '部室': 'permanent', '倉庫': 'permanent', '部室・倉庫': 'permanent',
+  '臨時': 'venue', '会場': 'venue', '外部': 'venue', 'ホテル': 'venue',
+  '機材車': 'vehicle', '車両': 'vehicle', '台車': 'cart', '収納': 'storage', '棚': 'storage',
+};
+const IMP = { kind: 'equipment', fileName: '', recs: [], notes: [], analyzed: null, running: false };
+
+function setImpKind(kind) {
+  IMP.kind = kind; IMP.recs = []; IMP.notes = []; IMP.analyzed = null; IMP.fileName = '';
+  document.getElementById('impFile').value = '';
+  document.getElementById('impKindEq').classList.toggle('active', kind === 'equipment');
+  document.getElementById('impKindLoc').classList.toggle('active', kind === 'locations');
+  document.getElementById('impHint').innerHTML = kind === 'equipment'
+    ? '機材マスタのCSV（GAS版のヘッダー、または id,name,category… の英語ヘッダー）を取り込みます。<b>定置場所・現在地は拠点IDで参照するので、先に拠点を取り込んでください。</b>'
+    : '拠点マスタのCSV（ID, 名前, 種別, バーコード, メモ）を取り込みます。種別は 部室・臨時・機材車・台車 などの日本語も使えます。';
+  const radios = (name, title, items) => `<div class="opt-group"><div class="opt-title">${title}</div>${items.map((x, i) =>
+    `<label><input type="radio" name="${name}" value="${x[0]}"${i === 0 ? ' checked' : ''} onchange="reanalyze()">${x[1]}</label>`).join('')}</div>`;
+  document.getElementById('impOpts').innerHTML =
+    (kind === 'equipment' ? radios('impKeep', 'ID', [['keep', 'CSVのIDを維持する'], ['auto', '自動発番し直す（カテゴリ別の連番）']]) : '') +
+    radios('impDup', '既存のIDと重複した行', [['skip', 'スキップする'], ['update', '上書き更新する']]);
+  document.getElementById('impPreview').innerHTML = '';
+  document.getElementById('impResult').innerHTML = '';
+  document.getElementById('impProg').style.display = 'none';
+  document.getElementById('impRun').disabled = true;
+}
+function optVal(name) { return document.querySelector(`input[name="${name}"]:checked`)?.value; }
+
+async function onImpFile(file) {
+  if (!file) return;
+  document.getElementById('impResult').innerHTML = '';
+  IMP.fileName = file.name;
+  let text;
+  try { text = await file.text(); } catch { showFlash('ng', 'ファイルを読めませんでした'); return; }
+  const table = parseCsv(text);
+  if (table.length < 2) { document.getElementById('impPreview').innerHTML = '<div class="msg-list ng">データ行がありません</div>'; IMP.recs = []; IMP.analyzed = null; document.getElementById('impRun').disabled = true; return; }
+
+  const cols = IMP.kind === 'equipment' ? EQ_COLS : LOC_COLS;
+  const head = table[0].map(h => h.replace(/^﻿/, '').trim().toLowerCase());
+  const keys = head.map(h => cols[h] || null);
+  IMP.notes = [];
+  if (IMP.kind === 'equipment' && GAS_EQ_HEAD.every((h, i) => head[i] === h)) {
+    GAS_EQ_TAIL.forEach((k, j) => {
+      const i = 10 + j;
+      if (i < head.length && head[i] === '' && !keys.includes(k)) { keys[i] = k; IMP.notes.push(`${i + 1}列目は見出しが空のため、GAS版の並びに従って「${{ parent_id: '親コンテナID', model_no: '型番', inop: 'inop' }[k]}」として扱いました`); }
+    });
+  }
+  const ignored = head.filter((h, i) => h && !keys[i]);
+  if (ignored.length) IMP.notes.push(`認識できない列は無視します: ${ignored.join(', ')}`);
+  if (!keys.includes('name')) {
+    document.getElementById('impPreview').innerHTML = `<div class="msg-list ng">${IMP.kind === 'equipment' ? '「機材名」' : '「名前」'}の列が見つかりません。ヘッダー行を確認してください。</div>`;
+    IMP.recs = []; IMP.analyzed = null; document.getElementById('impRun').disabled = true; return;
+  }
+  IMP.recs = table.slice(1).map((cells, i) => {
+    const r = { _row: i + 1 };
+    keys.forEach((k, ci) => { if (k && r[k] === undefined) r[k] = (cells[ci] ?? '').trim(); });
+    return r;
+  });
+  reanalyze();
+}
+
+function reanalyze() {
+  if (!IMP.recs.length) return;
+  IMP.analyzed = IMP.kind === 'equipment' ? analyzeEquipment() : analyzeLocations();
+  renderPreview();
+}
+const ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+function analyzeEquipment() {
+  const keep = optVal('impKeep') !== 'auto', dup = optVal('impDup') || 'skip';
+  const existing = new Map(G.equipment.map(e => [e.id, e]));
+  const locIds = new Set(G.locations.map(l => l.id));
+  const seen = new Set(), ok = [], errors = [], warnings = [];
+  let nNew = 0, nDup = 0, badStatus = 0, badDate = 0;
+  for (const r of IMP.recs) {
+    const bad = m => errors.push({ row: r._row, name: r.name || '', message: m });
+    if (!r.name) { bad('機材名がありません'); continue; }
+    let id = keep ? (r.id || '') : '';
+    if (id && !ID_RE.test(id)) { bad(`IDが不正です: ${id}`); continue; }
+    if (r.home_loc && !locIds.has(r.home_loc)) { bad(`存在しない拠点ID（定置場所）: ${r.home_loc}`); continue; }
+    if (r.current_loc && !locIds.has(r.current_loc)) { bad(`存在しない拠点ID（現在地）: ${r.current_loc}`); continue; }
+    if (id) {
+      if (seen.has(id)) { bad(`ファイル内でIDが重複しています: ${id}`); continue; }
+      seen.add(id);
+    }
+    let created = parseDate(r.created_at);
+    if (created === null) { badDate++; created = ''; }
+    const status = r.status === '移動中' ? '移動中' : '在庫';
+    if (r.status && r.status !== '在庫' && r.status !== '移動中') badStatus++;
+    const inop = ['true', '1', 'yes', 'はい', '○'].includes(String(r.inop || '').toLowerCase());
+    const ex = id ? existing.get(id) : null;
+    // 登録日が秒単位で一致するなら送らず、既存のミリ秒付きの値を保つ
+    if (ex && created && toJst(ex.created_at) === toJst(created)) created = '';
+    let judge = '新規';
+    if (ex) { nDup++; judge = dup === 'update' ? '既存（上書き）' : '既存（スキップ）'; } else nNew++;
+    ok.push({ _row: r._row, judge, id, barcode: r.barcode || '', name: r.name, category: r.category || '', tags: r.tags || '',
+      model_no: r.model_no || '', home_loc: r.home_loc || '', current_loc: r.current_loc || '', status, note: r.note || '',
+      inop, parent_id: r.parent_id || '', created_at: created });
+  }
+  if (badStatus) warnings.push(`状態が「在庫」「移動中」以外の ${badStatus} 行は「在庫」として取り込みます`);
+  if (badDate) warnings.push(`登録日を解釈できない ${badDate} 行は、取り込んだ日時になります`);
+  const noIds = ok.filter(x => !x.id).length;
+  if (noIds && keep) warnings.push(`IDが空の ${noIds} 行は自動発番します`);
+  return { ok, errors, warnings, nNew, nDup, keep, dup, total: IMP.recs.length };
+}
+function analyzeLocations() {
+  const dup = optVal('impDup') || 'skip';
+  const existing = new Set(G.locations.map(l => l.id));
+  const seen = new Set(), ok = [], errors = [], warnings = [];
+  let nNew = 0, nDup = 0, unknownType = 0;
+  for (const r of IMP.recs) {
+    const bad = m => errors.push({ row: r._row, name: r.name || '', message: m });
+    if (!r.name) { bad('拠点名がありません'); continue; }
+    const id = r.id || '';
+    if (id && !ID_RE.test(id)) { bad(`IDが不正です: ${id}`); continue; }
+    if (id) {
+      if (seen.has(id)) { bad(`ファイル内でIDが重複しています: ${id}`); continue; }
+      seen.add(id);
+    }
+    const raw = r.type || '';
+    let type = LOC_TYPES.some(t => t.v === raw) ? raw : LOC_TYPE_JP[raw];
+    if (!type) { unknownType++; type = 'permanent'; }
+    let judge = '新規';
+    if (id && existing.has(id)) { nDup++; judge = dup === 'update' ? '既存（上書き）' : '既存（スキップ）'; } else nNew++;
+    ok.push({ _row: r._row, judge, id, name: r.name, type, rawType: raw, barcode: r.barcode || '', note: r.note || '' });
+  }
+  if (unknownType) warnings.push(`種別が不明な ${unknownType} 行は「部室・倉庫」として取り込みます`);
+  const noIds = ok.filter(x => !x.id).length;
+  if (noIds) warnings.push(`IDが空の ${noIds} 行は LOC-連番で自動発番します`);
+  return { ok, errors, warnings, nNew, nDup, dup, total: IMP.recs.length };
+}
+
+function renderPreview() {
+  const a = IMP.analyzed, el = document.getElementById('impPreview');
+  const isEq = IMP.kind === 'equipment';
+  const dupLabel = a.dup === 'update' ? '上書き' : 'スキップ';
+  const head = isEq ? ['行', 'ID', '名前', 'カテゴリ', '現在地', '状態', '判定'] : ['行', 'ID', '名前', '種別', '判定'];
+  const cells = x => isEq
+    ? [x._row, x.id || '（自動）', x.name, x.category, x.current_loc ? locName(x.current_loc) : '', x.status + (x.inop ? '・故障' : ''), x.judge]
+    : [x._row, x.id || '（自動）', x.name, `${x.rawType || '（空）'} → ${locTypeLabel(x.type)}`, x.judge];
+  el.innerHTML = `
+    <div class="sum">
+      <span class="chip">全 ${a.total} 行</span>
+      <span class="chip ok">新規 ${a.nNew}</span>
+      <span class="chip ${a.nDup ? 'warn' : ''}">既存ID ${a.nDup}（${dupLabel}）</span>
+      <span class="chip ${a.errors.length ? 'ng' : ''}">エラー ${a.errors.length}</span>
+    </div>
+    ${IMP.notes.map(n => `<div class="msg-list warn">・${esc(n)}</div>`).join('')}
+    ${a.warnings.map(n => `<div class="msg-list warn">・${esc(n)}</div>`).join('')}
+    <div class="tbl-wrap"><table class="pv"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+      ${a.ok.slice(0, 10).map(x => `<tr>${cells(x).map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${head.length}" class="empty">取り込める行がありません</td></tr>`}
+    </tbody></table></div>
+    ${a.ok.length > 10 ? `<div class="hint">先頭10行を表示（取り込み対象は ${a.ok.length} 行）</div>` : ''}
+    ${a.errors.length ? `<div class="msg-list ng">取り込めない行（取り込み対象から除きます）:<br>${a.errors.slice(0, 50).map(e => `・${e.row}行目${e.name ? '（' + esc(e.name) + '）' : ''}: ${esc(e.message)}`).join('<br>')}${a.errors.length > 50 ? `<br>…ほか ${a.errors.length - 50} 件` : ''}</div>` : ''}`;
+  document.getElementById('impRun').disabled = IMP.running || a.ok.length === 0;
+}
+
+async function runImport() {
+  const a = IMP.analyzed;
+  if (!a || !a.ok.length || IMP.running) return;
+  IMP.running = true;
+  const btn = document.getElementById('impRun');
+  btn.disabled = true;
+  const prog = document.getElementById('impProg');
+  prog.style.display = '';
+  document.getElementById('impResult').innerHTML = '';
+  const isEq = IMP.kind === 'equipment';
+  const url = isEq ? '/api/equipment/import' : '/api/locations/import';
+  const CHUNK = 500;
+  const total = { created: 0, updated: 0, skipped: 0 };
+  const errors = a.errors.map(e => ({ row: e.row, message: e.message, name: e.name }));
+  const warnings = [...a.warnings];
+  let failedMsg = '';
+  const rows = a.ok.map(x => { const { judge, rawType, ...rest } = x; return rest; });
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const part = rows.slice(i, i + CHUNK);
+    setProg(i, rows.length);
+    let res;
+    try {
+      res = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(isEq ? { rows: part, keep_ids: a.keep, on_duplicate: a.dup } : { rows: part, on_duplicate: a.dup }),
+      });
+    } catch { failedMsg = '通信に失敗しました'; break; }
+    if (!res.ok) { failedMsg = `取り込みに失敗しました（${res.status}）。ここまでの ${total.created + total.updated} 件は取り込み済みです`; break; }
+    const r = await res.json();
+    total.created += r.created; total.updated += r.updated; total.skipped += r.skipped;
+    (r.errors || []).forEach(e => errors.push({ row: e.row, message: e.message, name: '' }));
+    (r.warnings || []).forEach(w => warnings.push(`${w.row}行目: ${w.message}`));
+    setProg(Math.min(i + CHUNK, rows.length), rows.length);
+  }
+  IMP.running = false;
+  await loadAll();
+  renderAll();
+  const chunks = Math.ceil(rows.length / CHUNK);
+  const nameOf = new Map(IMP.recs.map(r => [r._row, r.name || '']));
+  document.getElementById('impResult').innerHTML = `
+    <div class="sum" style="margin-top:14px;">
+      <span class="chip ok">作成 ${total.created}</span>
+      <span class="chip ${total.updated ? 'ok' : ''}">更新 ${total.updated}</span>
+      <span class="chip">スキップ ${total.skipped}</span>
+      <span class="chip ${errors.length ? 'ng' : ''}">エラー ${errors.length}</span>
+      <span class="chip">${chunks}回に分けて送信</span>
+    </div>
+    ${failedMsg ? `<div class="msg-list ng">${esc(failedMsg)}</div>` : ''}
+    ${warnings.length ? `<div class="msg-list warn">${warnings.slice(0, 20).map(w => '・' + esc(w)).join('<br>')}${warnings.length > 20 ? `<br>…ほか ${warnings.length - 20} 件` : ''}</div>` : ''}
+    ${errors.length ? `<button class="btn btn-ghost" onclick="downloadErrors()">エラー一覧をCSVでダウンロード</button>` : ''}`;
+  IMP._lastErrors = errors.map(e => [e.row, e.name || nameOf.get(e.row) || '', e.message]);
+  btn.disabled = true;
+  IMP.recs = []; IMP.analyzed = null;
+  document.getElementById('impFile').value = '';
+  document.getElementById('impPreview').innerHTML = '';
+  showFlash(failedMsg ? 'ng' : 'ok', failedMsg ? '取り込みを中断しました' : `取り込みました（作成${total.created}・更新${total.updated}）`);
+}
+function setProg(done, total) {
+  document.getElementById('impBar').style.width = (total ? Math.round(done / total * 100) : 0) + '%';
+  document.getElementById('impProgTxt').textContent = `${done} / ${total} 件を送信`;
+}
+function downloadErrors() {
+  downloadCsv(`import_errors_${stamp()}.csv`, toCsv([['行', '名前', '理由'], ...(IMP._lastErrors || [])]));
+}
+</script>
+</body>
+</html>
