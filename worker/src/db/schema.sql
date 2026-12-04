@@ -323,6 +323,7 @@ CREATE TABLE IF NOT EXISTS cp_notified (  -- CP完了を通知済みのCP（未�
   PRIMARY KEY (org_id, event_id, cp_id)
 );
 
+<<<<<<< HEAD
 -- ===== 消耗品の性質・発注点・履歴・イベント持ち出し =====
 CREATE TABLE IF NOT EXISTS consumable_settings (
   org_id TEXT NOT NULL, consumable_id TEXT NOT NULL,
@@ -350,3 +351,11 @@ CREATE TABLE IF NOT EXISTS event_consumable_out (   -- イベントごと・持�
   qty_disposed INTEGER NOT NULL DEFAULT 0, qty_lost INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (org_id, event_id, consumable_id, from_loc, state)
 );
+=======
+-- ===== コンテナの標準の中身（照合用。本来入れる機材IDの集合） =====
+CREATE TABLE IF NOT EXISTS container_standard (
+  org_id TEXT NOT NULL, container_id TEXT NOT NULL, item_id TEXT NOT NULL,
+  PRIMARY KEY (org_id, container_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_container_standard ON container_standard(org_id, container_id);
+>>>>>>> b71f925 (feat: 梱包・開封・照合のAPIを追加（コンテナの標準の中身つき）)

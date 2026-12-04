@@ -1,8 +1,9 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import type { AppType } from '../types';
 import { loadCp, buildMoveStatements } from '../lib/cp-effects';
 import { checkCpCompletion } from '../lib/notify';
 import { getVehicle, buildLoadStatements, type LoadResult } from '../lib/vehicle-load';
+import { getContainer, selectIn, buildPack, buildUnpack, type Eq, type Ref } from '../lib/packing';
 
 export const equipmentRouter = new Hono<AppType>();
 
@@ -254,99 +255,244 @@ equipmentRouter.post('/:id/restore', async (c) => {
   return c.json({ ok: true });
 });
 
+// ===== 梱包・開封・照合（lib/packing.ts） =====
+const PACK_ERRORS: Record<string, [string, 400 | 404]> = {
+  not_found: ['not found', 404],
+  archived: ['not found', 404],
+  self: ['cannot pack into itself', 400],
+  circular: ['circular reference', 400],
+  too_deep: ['container nesting too deep', 400],
+};
+
+type ContainerCtx = Context<AppType>;
+async function loadContainer(c: ContainerCtx, id: string): Promise<{ container: Eq } | { res: Response }> {
+  const container = await getContainer(c.env.DB, c.get('orgId') as string, id);
+  if (!container) return { res: c.json({ error: 'container not found' }, 404) };
+  if (container.category !== 'コンテナ') return { res: c.json({ error: 'not a container' }, 400) };
+  return { container };
+}
+const readBody = async (c: ContainerCtx): Promise<any> => c.req.json().catch(() => ({}));
+const EQ_COLS = 'id, name, category, model_no, status, inop, note, barcode, parent_id';
+
 // コンテナに入れる
 equipmentRouter.post('/:id/pack', async (c) => {
   const orgId = c.get('orgId') as string;
   const itemId = c.req.param('id');
-  const { container_id, operator } = await c.req.json<{ container_id: string; operator?: string }>();
-  const db = c.env.DB;
+  const { container_id, operator } = await readBody(c);
+  const r = await loadContainer(c, container_id);
+  if ('res' in r) return r.res;
 
-  const container = await db.prepare(
-    'SELECT id, name, category FROM equipment WHERE id = ? AND org_id = ? AND archived_at IS NULL'
-  ).bind(container_id, orgId).first<{ id: string; name: string; category: string }>();
-  if (!container) return c.json({ error: 'container not found' }, 404);
-  if (container.category !== 'コンテナ') return c.json({ error: 'not a container' }, 400);
-  if (itemId === container_id) return c.json({ error: 'cannot pack into itself' }, 400);
-
-  // 循環参照チェック（コンテナのparent_idを遡ってitemIdが現れたらNG）
-  let cur: string = container_id;
-  for (let i = 0; i < 10; i++) {
-    const p = await db.prepare(
-      'SELECT parent_id FROM equipment WHERE id = ? AND org_id = ?'
-    ).bind(cur, orgId).first<{ parent_id: string | null }>();
-    if (!p?.parent_id) break;
-    if (p.parent_id === itemId) return c.json({ error: 'circular reference' }, 400);
-    cur = p.parent_id;
+  const { stmts, packed, already, skipped } = await buildPack(c.env.DB, orgId, r.container, [itemId], operator || '', new Date().toISOString());
+  if (skipped.length) {
+    const [msg, status] = PACK_ERRORS[skipped[0].reason];
+    return c.json({ error: msg, reason: skipped[0].reason }, status);
   }
-
-  const item = await db.prepare(
-    'SELECT name FROM equipment WHERE id = ? AND org_id = ?'
-  ).bind(itemId, orgId).first<{ name: string }>();
-
-  await db.prepare(
-    'UPDATE equipment SET parent_id = ? WHERE id = ? AND org_id = ? AND archived_at IS NULL'
-  ).bind(container_id, itemId, orgId).run();
-
-  await db.prepare(
-    'INSERT INTO movement_log (org_id, ts, eq_id, eq_name, action, loc, operator, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(orgId, new Date().toISOString(), itemId, item?.name || '', '梱包', container.name, operator || '', `→ ${container.name}`).run();
-
-  return c.json({ ok: true });
+  if (stmts.length) await c.env.DB.batch(stmts);
+  return c.json({ ok: true, ...(already.length ? { already: true } : {}), ...(packed[0]?.moved_from ? { moved_from: packed[0].moved_from } : {}) });
 });
 
 // コンテナから取り出す
 equipmentRouter.post('/:id/unpack', async (c) => {
   const orgId = c.get('orgId') as string;
   const itemId = c.req.param('id');
-  const { operator } = await c.req.json<{ operator?: string }>();
-  const db = c.env.DB;
+  const { operator } = await readBody(c);
 
-  const item = await db.prepare(
-    'SELECT name, parent_id FROM equipment WHERE id = ? AND org_id = ?'
-  ).bind(itemId, orgId).first<{ name: string; parent_id: string | null }>();
-  if (!item) return c.json({ error: 'not found' }, 404);
-  if (!item.parent_id) return c.json({ error: 'not in a container' }, 400);
-
-  const container = await db.prepare(
-    'SELECT name FROM equipment WHERE id = ? AND org_id = ?'
-  ).bind(item.parent_id, orgId).first<{ name: string }>();
-
-  await db.prepare(
-    'UPDATE equipment SET parent_id = NULL WHERE id = ? AND org_id = ?'
-  ).bind(itemId, orgId).run();
-
-  await db.prepare(
-    'INSERT INTO movement_log (org_id, ts, eq_id, eq_name, action, loc, operator, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(orgId, new Date().toISOString(), itemId, item.name, '取り出し', '', operator || '', `← ${container?.name || item.parent_id}`).run();
-
-  return c.json({ ok: true });
+  const { stmts, unpacked, skipped } = await buildUnpack(c.env.DB, orgId, [itemId], operator || '', new Date().toISOString());
+  if (skipped.length) {
+    return skipped[0].reason === 'not_found' ? c.json({ error: 'not found' }, 404) : c.json({ error: 'not in a container' }, 400);
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, from: unpacked[0].from });
 });
 
-// コンテナの中身一覧（再帰）
+// コンテナ直下の中身をすべて取り出す
+equipmentRouter.post('/:id/unpack-all', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+  const { to_loc, operator } = await readBody(c);
+  const r = await loadContainer(c, c.req.param('id'));
+  if ('res' in r) return r.res;
+
+  let toLoc: Ref | null = null;
+  if (to_loc) {
+    toLoc = await db.prepare('SELECT id, name FROM locations WHERE id = ? AND org_id = ? AND archived_at IS NULL')
+      .bind(to_loc, orgId).first<Ref>();
+    if (!toLoc) return c.json({ error: 'invalid to_loc' }, 400);
+  }
+  const kids = await db.prepare('SELECT id FROM equipment WHERE org_id = ? AND parent_id = ? AND archived_at IS NULL ORDER BY id')
+    .bind(orgId, r.container.id).all<{ id: string }>();
+  if (!kids.results.length) return c.json({ ok: true, count: 0, items: [] });
+
+  const { stmts, unpacked } = await buildUnpack(db, orgId, kids.results.map(k => k.id), operator || '', new Date().toISOString(),
+    { containerId: r.container.id, toLoc });
+  if (stmts.length) await db.batch(stmts);
+  return c.json({ ok: true, count: unpacked.length, items: unpacked });
+});
+
+// コンテナごとの件数サマリー（管理画面の一覧用。/:id より前に定義）
+equipmentRouter.get('/containers/summary', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+  const [conts, kids, std] = await db.batch([
+    db.prepare(`SELECT id, name, current_loc FROM equipment WHERE org_id = ? AND category = 'コンテナ' AND archived_at IS NULL ORDER BY id`).bind(orgId),
+    db.prepare(`SELECT parent_id, id FROM equipment WHERE org_id = ? AND archived_at IS NULL AND parent_id IS NOT NULL AND parent_id <> ''`).bind(orgId),
+    db.prepare('SELECT container_id, item_id FROM container_standard WHERE org_id = ?').bind(orgId),
+  ]);
+  const contents = new Map<string, Set<string>>();
+  for (const k of kids.results as any[]) (contents.get(k.parent_id) ?? contents.set(k.parent_id, new Set()).get(k.parent_id)!).add(k.id);
+  const standard = new Map<string, Set<string>>();
+  for (const k of std.results as any[]) (standard.get(k.container_id) ?? standard.set(k.container_id, new Set()).get(k.container_id)!).add(k.item_id);
+
+  return c.json((conts.results as any[]).map(ct => {
+    const have = contents.get(ct.id) ?? new Set<string>();
+    const want = standard.get(ct.id);
+    return {
+      id: ct.id, name: ct.name, current_loc: ct.current_loc, items: have.size,
+      has_standard: !!want?.size, standard_count: want?.size ?? 0,
+      missing: want ? [...want].filter(i => !have.has(i)).length : 0,
+      extra: want?.size ? [...have].filter(i => !want.has(i)).length : 0,
+    };
+  }));
+});
+
+// コンテナの中身（直下。?deep=1 で子孫を階層順に平坦化して depth・path を付ける）
 equipmentRouter.get('/:id/contents', async (c) => {
   const orgId = c.get('orgId') as string;
-  const containerId = c.req.param('id');
   const db = c.env.DB;
-
-  async function getContents(parentId: string): Promise<any[]> {
-    const rows = await db.prepare(
-      'SELECT * FROM equipment WHERE org_id = ? AND parent_id = ? AND archived_at IS NULL'
-    ).bind(orgId, parentId).all<any>();
-    const result = [];
-    for (const item of rows.results) {
-      const children = item.category === 'コンテナ' ? await getContents(item.id) : [];
-      result.push({ ...item, children });
-    }
-    return result;
-  }
-
   const container = await db.prepare(
-    'SELECT * FROM equipment WHERE id = ? AND org_id = ? AND archived_at IS NULL'
-  ).bind(containerId, orgId).first();
+    'SELECT id, name, category, current_loc FROM equipment WHERE id = ? AND org_id = ? AND archived_at IS NULL'
+  ).bind(c.req.param('id'), orgId).first<Ref & { category: string; current_loc: string | null }>();
   if (!container) return c.json({ error: 'not found' }, 404);
 
-  const contents = await getContents(containerId);
-  return c.json({ container, contents });
+  const deep = c.req.query('deep') === '1';
+  type Row = Ref & { category: string | null; parent_id: string };
+  const children = new Map<string, Row[]>();
+  const all: Row[] = [];
+  let frontier = [container.id];
+  for (let level = 0; frontier.length && level < (deep ? 10 : 1); level++) {
+    const kids = await selectIn<Row>(db, orgId,
+      ph => `SELECT ${EQ_COLS} FROM equipment WHERE org_id = ? AND archived_at IS NULL AND parent_id IN (${ph}) ORDER BY id`, frontier);
+    const fresh = kids.filter(k => k.id !== container.id && !all.some(a => a.id === k.id));
+    for (const k of fresh) (children.get(k.parent_id) ?? children.set(k.parent_id, []).get(k.parent_id)!).push(k);
+    all.push(...fresh);
+    frontier = fresh.filter(k => k.category === 'コンテナ').map(k => k.id);
+  }
+  const counts = new Map(
+    (await selectIn<{ parent_id: string; n: number }>(db, orgId,
+      ph => `SELECT parent_id, COUNT(*) AS n FROM equipment WHERE org_id = ? AND archived_at IS NULL AND parent_id IN (${ph}) GROUP BY parent_id`,
+      all.map(a => a.id))).map(r => [r.parent_id, r.n]),
+  );
+
+  const items: any[] = [];
+  const walk = (parentId: string, depth: number, path: string[]) => {
+    for (const k of children.get(parentId) ?? []) {
+      items.push({ ...k, children_count: counts.get(k.id) ?? 0, ...(deep ? { depth, path } : {}) });
+      if (deep) walk(k.id, depth + 1, [...path, k.name]);
+    }
+  };
+  walk(container.id, 1, []);
+  return c.json({ container, items });
+});
+
+// 標準の中身（そのコンテナに本来入れる機材の集合）
+equipmentRouter.get('/:id/standard', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const r = await loadContainer(c, c.req.param('id'));
+  if ('res' in r) return r.res;
+  const rows = await c.env.DB.prepare(`
+    SELECT cs.item_id AS id, e.name AS name, (e.id IS NOT NULL AND e.archived_at IS NULL) AS ex
+    FROM container_standard cs LEFT JOIN equipment e ON e.id = cs.item_id AND e.org_id = cs.org_id
+    WHERE cs.org_id = ? AND cs.container_id = ? ORDER BY cs.item_id
+  `).bind(orgId, r.container.id).all<{ id: string; name: string | null; ex: number }>();
+  return c.json({ has_standard: rows.results.length > 0, items: rows.results.map(x => ({ id: x.id, name: x.name || '', exists: !!x.ex })) });
+});
+
+equipmentRouter.put('/:id/standard', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+  const { item_ids } = await readBody(c);
+  const r = await loadContainer(c, c.req.param('id'));
+  if ('res' in r) return r.res;
+  if (!Array.isArray(item_ids) || item_ids.length > 500) return c.json({ error: 'item_ids must be an array (max 500)' }, 400);
+
+  const wanted = [...new Set(item_ids.filter((i: unknown): i is string => typeof i === 'string' && !!i && i !== r.container.id))];
+  const found = new Set((await selectIn<{ id: string }>(db, orgId,
+    ph => `SELECT id FROM equipment WHERE org_id = ? AND archived_at IS NULL AND id IN (${ph})`, wanted)).map(x => x.id));
+  const ids = wanted.filter(i => found.has(i));
+  await db.batch([
+    db.prepare('DELETE FROM container_standard WHERE org_id = ? AND container_id = ?').bind(orgId, r.container.id),
+    ...ids.map(i => db.prepare('INSERT OR IGNORE INTO container_standard (org_id, container_id, item_id) VALUES (?, ?, ?)').bind(orgId, r.container.id, i)),
+  ]);
+  return c.json({ ok: true, count: ids.length, ignored: wanted.filter(i => !found.has(i)) });
+});
+
+equipmentRouter.post('/:id/standard/from-current', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+  const r = await loadContainer(c, c.req.param('id'));
+  if ('res' in r) return r.res;
+  const [, , cnt] = await db.batch([
+    db.prepare('DELETE FROM container_standard WHERE org_id = ? AND container_id = ?').bind(orgId, r.container.id),
+    db.prepare(`INSERT INTO container_standard (org_id, container_id, item_id)
+                SELECT org_id, ?, id FROM equipment WHERE org_id = ? AND parent_id = ? AND archived_at IS NULL`).bind(r.container.id, orgId, r.container.id),
+    db.prepare('SELECT COUNT(*) AS n FROM container_standard WHERE org_id = ? AND container_id = ?').bind(orgId, r.container.id),
+  ]);
+  return c.json({ ok: true, count: (cnt.results[0] as any)?.n ?? 0 });
+});
+
+// 記録上の中身と標準の差
+equipmentRouter.get('/:id/verify', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+  const r = await loadContainer(c, c.req.param('id'));
+  if ('res' in r) return r.res;
+  const [contentsRes, stdRes] = await db.batch([
+    db.prepare(`SELECT ${EQ_COLS} FROM equipment WHERE org_id = ? AND parent_id = ? AND archived_at IS NULL ORDER BY id`).bind(orgId, r.container.id),
+    db.prepare(`
+      SELECT cs.item_id AS id, e.name AS name, e.category AS category, e.model_no AS model_no,
+             (e.id IS NOT NULL AND e.archived_at IS NULL) AS ex
+      FROM container_standard cs LEFT JOIN equipment e ON e.id = cs.item_id AND e.org_id = cs.org_id
+      WHERE cs.org_id = ? AND cs.container_id = ? ORDER BY cs.item_id`).bind(orgId, r.container.id),
+  ]);
+  const contents = contentsRes.results as any[];
+  const standard = (stdRes.results as any[]).map(x => ({ id: x.id, name: x.name || '', category: x.category, model_no: x.model_no, exists: !!x.ex }));
+  const hasStd = standard.length > 0;
+  const have = new Set(contents.map(x => x.id));
+  const want = new Set(standard.map(x => x.id));
+  return c.json({
+    container: { id: r.container.id, name: r.container.name, current_loc: r.container.current_loc },
+    has_standard: hasStd,
+    contents,
+    standard: hasStd ? standard : null,
+    missing: hasStd ? standard.filter(x => !have.has(x.id)) : [],
+    extra: hasStd ? contents.filter(x => !want.has(x.id)) : [],
+  });
+});
+
+// 照合結果の適用（add=梱包、remove=開封）
+equipmentRouter.post('/:id/reconcile', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+  const body = await readBody(c);
+  const r = await loadContainer(c, c.req.param('id'));
+  if ('res' in r) return r.res;
+  const add: string[] = Array.isArray(body.add) ? body.add : [];
+  const remove: string[] = Array.isArray(body.remove) ? body.remove : [];
+  if (add.length > 200 || remove.length > 200) return c.json({ error: 'too many ids (max 200 each)' }, 400);
+
+  const now = new Date().toISOString();
+  const operator = body.operator || '';
+  const note = '照合で修正';
+  const conflict = new Set(add.filter(i => remove.includes(i)));
+  const un = await buildUnpack(db, orgId, remove.filter(i => !conflict.has(i)), operator, now, { containerId: r.container.id, note });
+  const pk = await buildPack(db, orgId, r.container, add.filter(i => !conflict.has(i)), operator, now, note);
+  const stmts = [...un.stmts, ...pk.stmts];
+  if (stmts.length) await db.batch(stmts);
+  return c.json({
+    ok: true, added: pk.packed.length, removed: un.unpacked.length,
+    packed: pk.packed, unpacked: un.unpacked, already: pk.already,
+    skipped: [...pk.skipped, ...un.skipped, ...[...conflict].map(id => ({ id, reason: 'conflict' }))],
+  });
 });
 
 // コンテナスキャン: イベントの持ち出しリスト内機材を一括チェック
