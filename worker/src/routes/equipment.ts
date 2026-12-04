@@ -15,8 +15,8 @@ async function genEqId(db: D1Database, orgId: string, category: string, connA?: 
   if (category === 'ケーブル' && connA && connB && length) {
     const prefix = connA + connB + length;
     const rows = await db.prepare(
-      `SELECT id FROM equipment WHERE org_id = ? AND id LIKE ?`
-    ).bind(orgId, prefix + '-%').all<{ id: string }>();
+      `SELECT id FROM equipment WHERE org_id = ? AND id GLOB ?`
+    ).bind(orgId, prefix + '-*').all<{ id: string }>();
     const max = rows.results.reduce((m, r) => {
       const n = parseInt(r.id.split('-')[1], 10);
       return !isNaN(n) && n > m ? n : m;
@@ -26,8 +26,8 @@ async function genEqId(db: D1Database, orgId: string, category: string, connA?: 
 
   const prefix = CATEGORY_PREFIX[category] || 'EQP';
   const rows = await db.prepare(
-    `SELECT id FROM equipment WHERE org_id = ? AND id LIKE ?`
-  ).bind(orgId, prefix + '-%').all<{ id: string }>();
+    `SELECT id FROM equipment WHERE org_id = ? AND id GLOB ?`
+  ).bind(orgId, prefix + '-*').all<{ id: string }>();
   const max = rows.results.reduce((m, r) => {
     const n = parseInt(r.id.split('-')[1], 10);
     return !isNaN(n) && n > m ? n : m;
@@ -58,23 +58,39 @@ equipmentRouter.post('/', async (c) => {
   const body = await c.req.json<any>();
   const db = c.env.DB;
 
-  const id = await genEqId(db, orgId, body.category, body.cable_conn_a, body.cable_conn_b, body.cable_length);
-  const now = new Date().toISOString();
+  if (!body.name || !String(body.name).trim()) return c.json({ error: 'name required' }, 400);
+  const { cable_conn_a: ca, cable_conn_b: cb, cable_length: cl } = body;
+  if (body.category === 'ケーブル' && ca && cb && cl &&
+      !(/^[A-Za-z]$/.test(ca) && /^[A-Za-z]$/.test(cb) && /^[0-9A-F]$/.test(cl))) {
+    return c.json({ error: 'invalid cable code' }, 400);
+  }
 
-  await db.prepare(`
-    INSERT INTO equipment (id, org_id, barcode, name, category, tags, model_no, home_loc, current_loc, status, note, inop, parent_id, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).bind(
-    id, orgId, body.barcode || '', body.name, body.category || '',
-    body.tags || '', body.model_no || '',
-    body.home_loc || '', body.current_loc || body.home_loc || '',
-    '在庫', body.note || '', body.inop ? 1 : 0, body.parent_id || '', now
-  ).run();
+  const now = new Date().toISOString();
+  const homeLoc = body.home_loc || body.current_loc || '';
+  let id = '';
+  for (let attempt = 0; ; attempt++) {
+    id = await genEqId(db, orgId, body.category, ca, cb, cl);
+    try {
+      await db.prepare(`
+        INSERT INTO equipment (id, org_id, barcode, name, category, tags, model_no, home_loc, current_loc, status, note, inop, parent_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(
+        id, orgId, body.barcode || id, body.name, body.category || '',
+        body.tags || '', body.model_no || '',
+        homeLoc, body.current_loc || homeLoc,
+        '在庫', body.note || '', body.inop ? 1 : 0, body.parent_id || '', now
+      ).run();
+      break;
+    } catch (e: any) {
+      // 同時登録で番号が重なったら採番し直す
+      if (attempt >= 2 || !String(e?.message || e).includes('UNIQUE')) throw e;
+    }
+  }
 
   // 出納ログ
   await db.prepare(
     'INSERT INTO movement_log (org_id, ts, eq_id, eq_name, action, loc, operator) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).bind(orgId, now, id, body.name, '登録', body.home_loc || '', body.operator || '').run();
+  ).bind(orgId, now, id, body.name, '登録', homeLoc, body.operator || '').run();
 
   return c.json({ id });
 });

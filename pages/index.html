@@ -514,8 +514,8 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
   <div class="crud-modal-box">
     <div class="crud-modal-title" id="eqModalTitle">機材を追加</div>
     <div class="crud-field">
-      <label>ID</label>
-      <input id="eqId" placeholder="EQ-0001" />
+      <label>ID（自動発番）</label>
+      <div id="eqIdPreview" style="font-family:monospace; font-size:15px; font-weight:bold; color:var(--blue); padding:6px 0;"></div>
     </div>
     <div class="crud-field">
       <label>名前 *</label>
@@ -523,7 +523,17 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
     </div>
     <div class="crud-field">
       <label>カテゴリ</label>
-      <input id="eqCategory" placeholder="コンテナ / 音響 / etc" />
+      <select id="eqCategory" onchange="onEqCategoryChange()"></select>
+      <input id="eqCategoryOther" placeholder="新しいカテゴリ名（IDは EQP-… になります）" style="display:none; margin-top:6px;" oninput="updateEqIdPreview()" />
+    </div>
+    <div id="eqCableRow" style="display:none;">
+      <div class="crud-field"><label>端子A</label><select id="eqConnA" onchange="updateEqIdPreview()"></select></div>
+      <div class="crud-field"><label>端子B</label><select id="eqConnB" onchange="updateEqIdPreview()"></select></div>
+      <div class="crud-field"><label>長さ</label><select id="eqLength" onchange="updateEqIdPreview()"></select></div>
+    </div>
+    <div class="crud-field">
+      <label>型番</label>
+      <input id="eqModel" placeholder="任意" />
     </div>
     <div class="crud-field">
       <label>バーコード</label>
@@ -1309,49 +1319,113 @@ function renderAdminLoc() {
 
 // ===== 機材CRUD =====
 let _eqEditId = null;
+const EQ_CATEGORY_PREFIX = {
+  'マイク': 'MIC', 'ケーブル': 'CAB', 'アンプ': 'AMP', 'スピーカー': 'SPK', 'ミキサー': 'MXR', 'プレーヤー': 'PLY',
+  'レコーダー': 'REC', 'カメラ': 'CAM', 'ライト': 'LGT', 'スタンド': 'STD', 'コンテナ': 'CON', '機材': 'EQP',
+};
+const CABLE_CONNECTOR = {
+  X: 'XLR', T: 'TRS 6.3mm', S: 'TS 6.3mm（ライン）', F: 'TS 6.3mm（スピーカー）', K: 'Speakon',
+  M: 'ステレオミニ 3.5mm', m: 'モノミニ 3.5mm', R: 'RCA', B: 'BNC', N: 'N型', A: 'SMA', P: '裸線/バナナ',
+  D: 'DMX', H: 'HDMI', V: 'VGA/D-Sub', L: 'LAN', U: 'USB', W: '電源',
+};
+const CABLE_LENGTH = (() => {
+  const o = { '0': '〜1m未満（パッチ）' };
+  for (let i = 1; i <= 9; i++) o[String(i)] = i + 'm';
+  'ABCDE'.split('').forEach((c, i) => { o[c] = (10 + i) + 'm'; });
+  o['F'] = '15m以上';
+  return o;
+})();
+
+function eqSelectedCategory() {
+  const v = document.getElementById('eqCategory').value;
+  return v === '__other__' ? document.getElementById('eqCategoryOther').value.trim() : v;
+}
+function onEqCategoryChange() {
+  document.getElementById('eqCategoryOther').style.display = document.getElementById('eqCategory').value === '__other__' ? '' : 'none';
+  document.getElementById('eqCableRow').style.display = (!_eqEditId && eqSelectedCategory() === 'ケーブル') ? '' : 'none';
+  updateEqIdPreview();
+}
+function updateEqIdPreview() {
+  const el = document.getElementById('eqIdPreview');
+  if (_eqEditId) { el.textContent = _eqEditId; return; }
+  const cat = eqSelectedCategory();
+  let prefix;
+  if (cat === 'ケーブル') {
+    const a = document.getElementById('eqConnA').value, b = document.getElementById('eqConnB').value, l = document.getElementById('eqLength').value;
+    prefix = (a && b && l) ? a + b + l : EQ_CATEGORY_PREFIX['ケーブル'];
+  } else {
+    prefix = EQ_CATEGORY_PREFIX[cat] || 'EQP';
+  }
+  let max = 0;
+  G.equipment.forEach(e => {
+    if (e.id.startsWith(prefix + '-')) {
+      const n = parseInt(e.id.slice(prefix.length + 1), 10);
+      if (!isNaN(n) && n > max) max = n;
+    }
+  });
+  el.textContent = `${prefix}-${String(max + 1).padStart(3, '0')}（予定）`;
+}
 function openEqModal(eq = null) {
   _eqEditId = eq ? eq.id : null;
   document.getElementById('eqModalTitle').textContent = eq ? '機材を編集' : '機材を追加';
-  const idEl = document.getElementById('eqId');
-  idEl.value = eq ? eq.id : '';
-  idEl.disabled = !!eq;
   document.getElementById('eqName').value     = eq?.name     || '';
-  document.getElementById('eqCategory').value = eq?.category || '';
+  document.getElementById('eqModel').value    = eq?.model_no || '';
   document.getElementById('eqBarcode').value  = eq?.barcode  || '';
   document.getElementById('eqNote').value     = eq?.note     || '';
   document.getElementById('eqInop').checked   = !!(eq?.inop);
-  const sel = document.getElementById('eqLoc');
-  sel.innerHTML = '<option value="">-- 未設定 --</option>' +
+
+  const cats = new Set(Object.keys(EQ_CATEGORY_PREFIX));
+  G.equipment.forEach(e => { if (e.category) cats.add(e.category); });
+  const cur = eq?.category || '';
+  document.getElementById('eqCategory').innerHTML = '<option value="">-- 選択 --</option>' +
+    [...cats].map(c => `<option value="${esc(c)}"${cur === c ? ' selected' : ''}>${esc(c)}${EQ_CATEGORY_PREFIX[c] ? '（' + EQ_CATEGORY_PREFIX[c] + '）' : ''}</option>`).join('') +
+    '<option value="__other__">その他（新しいカテゴリ）…</option>';
+  document.getElementById('eqCategoryOther').value = '';
+  const opts = obj => Object.entries(obj).map(([k, v]) => `<option value="${esc(k)}">${esc(k)} – ${esc(v)}</option>`).join('');
+  document.getElementById('eqConnA').innerHTML = '<option value="">--</option>' + opts(CABLE_CONNECTOR);
+  document.getElementById('eqConnB').innerHTML = '<option value="">--</option>' + opts(CABLE_CONNECTOR);
+  document.getElementById('eqLength').innerHTML = '<option value="">--</option>' + opts(CABLE_LENGTH);
+
+  document.getElementById('eqLoc').innerHTML = '<option value="">-- 未設定 --</option>' +
     G.locations.map(l => `<option value="${esc(l.id)}"${eq?.current_loc === l.id ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
+  onEqCategoryChange();
   document.getElementById('eqModal').classList.add('show');
 }
 function closeEqModal() { document.getElementById('eqModal').classList.remove('show'); }
 async function saveEq() {
   const name = document.getElementById('eqName').value.trim();
   if (!name) { showFlash('ng', '名前は必須です'); return; }
+  if (document.getElementById('eqCategory').value === '__other__' && !eqSelectedCategory()) { showFlash('ng', 'カテゴリ名を入力してください'); return; }
   const body = {
     name,
-    category:    document.getElementById('eqCategory').value.trim(),
+    category:    eqSelectedCategory(),
+    model_no:    document.getElementById('eqModel').value.trim(),
     barcode:     document.getElementById('eqBarcode').value.trim(),
     current_loc: document.getElementById('eqLoc').value,
     inop:        document.getElementById('eqInop').checked,
     note:        document.getElementById('eqNote').value.trim(),
   };
+  let newId = '';
   if (_eqEditId) {
     const res = await apiFetch(`/api/equipment/${encodeURIComponent(_eqEditId)}`, 'PUT', body);
     if (!res) return;
     const idx = G.equipment.findIndex(e => e.id === _eqEditId);
     if (idx >= 0) G.equipment[idx] = { ...G.equipment[idx], ...body };
   } else {
-    const id = document.getElementById('eqId').value.trim();
-    if (!id) { showFlash('ng', 'IDは必須です'); return; }
-    const res = await apiFetch('/api/equipment', 'POST', { id, ...body });
-    if (!res) return;
-    G.equipment.push({ id, ...body });
+    const payload = { ...body, home_loc: body.current_loc };
+    if (body.category === 'ケーブル') {
+      payload.cable_conn_a = document.getElementById('eqConnA').value;
+      payload.cable_conn_b = document.getElementById('eqConnB').value;
+      payload.cable_length = document.getElementById('eqLength').value;
+    }
+    const res = await apiFetch('/api/equipment', 'POST', payload);
+    if (!res || !res.id) { showFlash('ng', '追加に失敗しました'); return; }
+    newId = res.id;
+    G.equipment.push({ ...body, id: newId, home_loc: body.current_loc, status: '在庫', parent_id: '', barcode: body.barcode || newId });
   }
   closeEqModal();
   renderAdminEq();
-  showFlash('ok', _eqEditId ? '更新しました' : '追加しました');
+  showFlash('ok', _eqEditId ? '更新しました' : `追加しました（${newId}）`);
 }
 async function deleteEq(id) {
   if (!confirm(`「${G.equipment.find(e=>e.id===id)?.name || id}」を削除しますか？`)) return;
