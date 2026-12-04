@@ -269,6 +269,39 @@ select {
 .end-btn { width: 100%; padding: 16px; border: 1px solid #7f1d1d; background: transparent; color: #f87171;
            border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; min-height: 56px; }
 
+/* 梱包モード */
+.three-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+#packSection { flex: 1; overflow-y: auto; min-height: 0; }
+.pk-wrap { padding: 10px 12px 16px; }
+.pk-card { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+.pk-title { font-weight: bold; margin-bottom: 6px; }
+.pk-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.pk-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.pk-tabs button { padding: 12px 4px; border-radius: 10px; border: 2px solid var(--border); background: var(--bg3); color: var(--muted);
+                  font-size: 13px; font-weight: bold; cursor: pointer; min-height: 48px; }
+.pk-tabs button.on { border-color: var(--blue); color: #fff; background: rgba(59,130,246,0.15); }
+.pk-banner { display: flex; align-items: center; gap: 8px; }
+.pk-bn-info { flex: 1; min-width: 0; }
+.pk-bn-main { font-weight: bold; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-bn-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.pk-bn-btns { display: flex; flex-direction: column; gap: 6px; }
+.pk-bn-btns button, .pk-btn { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg3);
+                              color: var(--text); font-size: 13px; cursor: pointer; min-height: 40px; }
+.pk-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 4px; }
+.pk-switch button { padding: 12px 20px; background: transparent; color: var(--muted); border: none; font-size: 14px; font-weight: bold; cursor: pointer; }
+.pk-switch button.on { background: var(--blue); color: #fff; }
+.pk-big { width: 100%; padding: 16px; margin-top: 8px; border-radius: 10px; border: 1px solid var(--warn); background: #92400e;
+          color: var(--warn); font-size: 16px; font-weight: bold; cursor: pointer; min-height: 56px; }
+.pk-row { display: flex; align-items: center; gap: 8px; padding: 10px 2px; border-bottom: 1px solid #0f1625; }
+.pk-main { flex: 1; min-width: 0; }
+.pk-name { font-weight: bold; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-sub { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; margin-left: 6px; }
+.pk-badge.ng { background: var(--ng-bg); color: var(--ng); }
+.pk-sec-h { font-size: 13px; font-weight: bold; margin: 4px 0 2px; }
+.pk-sec-h.ok { color: var(--ok); } .pk-sec-h.warn { color: var(--warn); } .pk-sec-h.ng { color: var(--ng); }
+.pk-foot { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+
 </style>
 </head>
 <body>
@@ -323,6 +356,9 @@ select {
 
 <!-- 結果フラッシュ -->
 <div id="resultFlash"></div>
+
+<!-- 梱包モード -->
+<div id="packSection" style="display:none;"></div>
 
 <!-- 最近のスキャン -->
 <div id="recentWrap">
@@ -435,6 +471,10 @@ const G = {
   homeLocId: '',
   homeLocName: '',
   simpleType: '出',
+  packMode: false,
+  packAction: 'pack',
+  unpackAll: false,
+  packContainerId: '',
   started: false,
   _arrNoticed: false,
   checkCount: 0,
@@ -562,6 +602,8 @@ async function pickItem(eqId) {
 
 // ===== チェック処理 =====
 async function processCheck(eq) {
+  // 梱包モード（梱包する/開封する/照合する）
+  if (G.packMode) { await packScan(eq); return; }
   // 故障確認
   if (eq.inop) {
     const proceed = await showInopDialog(eq);
@@ -726,6 +768,266 @@ async function loadOnly(eq) {
   }
 }
 
+// ===== 梱包モード（梱包する / 開封する / 照合する） =====
+const PACK_ACTIONS = { pack: '📦 梱包する', unpack: '📤 開封する', verify: '🔍 照合する' };
+let PC = null;                    // 選択中コンテナの記録（/verify の結果）
+let PV = { scanned: new Map() };  // 照合でスキャン済みの機材 id → eq
+let PS = { packed: [] };          // このセッションで梱包した機材ID（取消用）
+let _packQ = Promise.resolve();
+
+async function apiCall(method, path, body) {
+  try {
+    const res = await fetch(API + path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    let j = null; try { j = await res.json(); } catch {}
+    return { s: res.status, ok: res.ok, j };
+  } catch { return { s: 0, ok: false, j: null }; }
+}
+const eqById = id => G.equipment.find(e => e.id === id);
+const locNameOf = id => (G.locations.find(l => l.id === id) || {}).name || '';
+const packContainers = () => G.equipment.filter(e => e.category === 'コンテナ');
+function localMoveTree(id, loc, depth = 0) {
+  const e = eqById(id);
+  if (!e || depth > 10) return;
+  if (loc) e.current_loc = loc;
+  G.equipment.filter(x => x.parent_id === id).forEach(k => localMoveTree(k.id, loc, depth + 1));
+}
+function localSetParent(id, parentId, loc) {
+  const e = eqById(id);
+  if (e) e.parent_id = parentId;
+  if (loc) localMoveTree(id, loc);
+}
+// 照合: container の直下ではなく、入れ子のコンテナの中にある機材か
+function isNestedUnder(eq, containerId) {
+  let p = eq.parent_id, n = 0;
+  while (p && n++ < 10) {
+    if (p === containerId) return n > 1;
+    p = (eqById(p) || {}).parent_id;
+  }
+  return false;
+}
+async function syncEquipment() {
+  const list = await apiFetch('/api/equipment');
+  if (list) G.equipment = list;
+}
+
+function setPackMode(on) {
+  G.packMode = on;
+  G.packContainerId = ''; PC = null; PV = { scanned: new Map() }; PS = { packed: [] };
+  if (on) closeSettings(); else openSettings('event');
+  updateStatusBar(); renderLoadStrip(); renderPackUI(); saveStart();
+}
+function setPackAction(a) {
+  G.packAction = a; PV = { scanned: new Map() };
+  saveStart(); updateStatusBar(); renderPackUI();
+}
+function setUnpackAll(v) { G.unpackAll = v; saveStart(); renderPackUI(); }
+async function selectPackContainer(id) {
+  if (!id) return;
+  G.packContainerId = id; PC = null; PV = { scanned: new Map() }; PS = { packed: [] };
+  renderPackUI(); updateStatusBar();
+  await refreshPack();
+}
+function leavePackContainer(finish) {
+  if (finish && G.packAction === 'verify' && PV.scanned.size && !confirm('照合の途中結果は破棄されます。終了しますか？')) return;
+  const name = PC?.container?.name;
+  G.packContainerId = ''; PC = null; PV = { scanned: new Map() }; PS = { packed: [] };
+  if (finish && name) showFlash('ok', `「${name}」の作業を終了しました`);
+  updateStatusBar(); renderPackUI();
+}
+async function refreshPack() {
+  const id = G.packContainerId;
+  if (!id) return;
+  const r = await apiCall('GET', `/api/equipment/${encodeURIComponent(id)}/verify`);
+  if (id !== G.packContainerId) return;
+  if (!r.ok) { showFlash('ng', 'コンテナの情報を取得できませんでした'); return; }
+  PC = r.j;
+  updateStatusBar(); renderPackUI();
+}
+
+// スキャン/検索/カメラ/HID のどれからでもここに来る。HIDの連続入力でも順番に処理する
+function packScan(eq) {
+  _packQ = _packQ.then(() => packScanInner(eq)).catch(() => showFlash('ng', '処理に失敗しました'));
+  return _packQ;
+}
+async function packScanInner(eq) {
+  if (!G.packContainerId) {
+    if (eq.category !== 'コンテナ') { showFlash('warn', `${eq.name} — 先にコンテナを選んでください（コンテナをスキャン、または一覧から選択）`); return; }
+    beep(1200, 'sine', 0.15);
+    await selectPackContainer(eq.id);
+    return;
+  }
+  if (G.packAction === 'pack') await packItem(eq);
+  else if (G.packAction === 'unpack') await unpackItem(eq);
+  else verifyScan(eq);
+}
+function afterPackOp(msg, eq, label) {
+  beep(1200, 'sine', 0.15);
+  showFlash('ok', msg);
+  addRecent(eq ? eq.name : '', 'ok', false, label);
+  G.checkCount++;
+  updateStatusBar();
+}
+
+async function packItem(eq) {
+  const cid = G.packContainerId, cname = PC?.container?.name || cid;
+  if (eq.inop) { const go = await showInopDialog(eq); if (!go) return; }
+  const r = await apiCall('POST', `/api/equipment/${encodeURIComponent(eq.id)}/pack`, { container_id: cid, operator: G.operator });
+  if (!r.ok) {
+    const reason = r.j && r.j.reason;
+    showFlash('ng', reason === 'self' ? 'コンテナ自身は梱包できません'
+      : reason === 'circular' ? `${eq.name} は ${cname} を含んでいるため梱包できません（循環）`
+      : reason === 'too_deep' ? '入れ子が深すぎます（コンテナは3段まで）'
+      : r.s === 404 ? `${eq.name} は登録されていません` : `梱包に失敗しました: ${eq.name}`);
+    return;
+  }
+  if (r.j.already) { showFlash('warn', `${eq.name} — すでにこのコンテナに入っています`); return; }
+  localSetParent(eq.id, cid, PC?.container?.current_loc);
+  if (!PS.packed.includes(eq.id)) PS.packed.push(eq.id);
+  afterPackOp(`✓ ${eq.name} を梱包` + (r.j.moved_from ? ` · ${r.j.moved_from.name} から移しました` : ''), eq, '📦梱包');
+  await refreshPack();
+}
+async function undoPack(id) {
+  const eq = eqById(id) || { id, name: id };
+  PS.packed = PS.packed.filter(x => x !== id);
+  _packQ = _packQ.then(() => unpackItem(eq, true)).catch(() => showFlash('ng', '処理に失敗しました'));
+}
+async function unpackItem(eq, undo) {
+  if (!undo && !(PC && PC.contents.some(c => c.id === eq.id))) {
+    const pid = (eqById(eq.id) || eq).parent_id;
+    showFlash('warn', `${eq.name} — このコンテナには入っていません` + (pid ? `（${(eqById(pid) || {}).name || pid} に入っています）` : ''));
+    return;
+  }
+  const r = await apiCall('POST', `/api/equipment/${encodeURIComponent(eq.id)}/unpack`, { operator: G.operator });
+  if (!r.ok) { showFlash('ng', `開封に失敗しました: ${eq.name}`); return; }
+  localSetParent(eq.id, '');
+  afterPackOp(`${undo ? '↩ 取消' : '📤'} ${eq.name} をコンテナから出しました`, eq, undo ? '↩取消' : '📤開封');
+  await refreshPack();
+}
+function unpackById(id) {
+  const eq = eqById(id) || (PC && PC.contents.find(c => c.id === id));
+  if (eq) _packQ = _packQ.then(() => unpackItem(eq)).catch(() => showFlash('ng', '処理に失敗しました'));
+}
+async function unpackAllGo() {
+  const n = PC ? PC.contents.length : 0;
+  if (!n) { showFlash('warn', 'このコンテナは空です'); return; }
+  if (!confirm(`「${PC.container.name}」の中身 ${n} 件をすべて出しますか？`)) return;
+  const ids = PC.contents.map(c => c.id);
+  const r = await apiCall('POST', `/api/equipment/${encodeURIComponent(G.packContainerId)}/unpack-all`, { operator: G.operator });
+  if (!r.ok) { showFlash('ng', '全部出すのに失敗しました'); return; }
+  ids.forEach(id => localSetParent(id, ''));
+  beep(1200, 'sine', 0.15);
+  showFlash('ok', `📤 ${r.j.count}件をコンテナから出しました`);
+  addRecent(PC.container.name, 'ok', false, `📤全部出す ${r.j.count}件`);
+  G.checkCount += r.j.count; updateStatusBar();
+  await refreshPack();
+}
+
+// ----- 照合 -----
+function verifyView() {
+  const rec = PC ? PC.contents : [];
+  const recIds = new Set(rec.map(c => c.id));
+  const scanned = [...PV.scanned.values()];
+  const confirmed = rec.filter(c => PV.scanned.has(c.id));
+  const unconfirmed = rec.filter(c => !PV.scanned.has(c.id));
+  const nested = scanned.filter(e => !recIds.has(e.id) && isNestedUnder(e, G.packContainerId));
+  const outside = scanned.filter(e => !recIds.has(e.id) && !isNestedUnder(e, G.packContainerId));
+  return { confirmed, unconfirmed, nested, outside };
+}
+function verifyScan(eq) {
+  if (eq.id === G.packContainerId) { showFlash('warn', 'これは照合中のコンテナ自身です'); return; }
+  if (PV.scanned.has(eq.id)) { showFlash('warn', `${eq.name} — スキャン済みです`); return; }
+  const fresh = eqById(eq.id) || eq;
+  PV.scanned.set(eq.id, { ...fresh, parent_id: eq.parent_id !== undefined ? eq.parent_id : fresh.parent_id });
+  const inRec = PC && PC.contents.some(c => c.id === eq.id);
+  beep(inRec ? 1200 : 600, inRec ? 'sine' : 'square', 0.15);
+  if (inRec) showFlash('ok', `✓ ${eq.name} — 確認済み`);
+  else if (isNestedUnder(PV.scanned.get(eq.id), G.packContainerId)) showFlash('ok', `✓ ${eq.name} — 入れ子のコンテナ内で確認`);
+  else {
+    const p = PV.scanned.get(eq.id).parent_id;
+    showFlash('warn', `❗ ${eq.name} — 記録外（${p ? (eqById(p) || {}).name || p : '単体'}）`);
+  }
+  renderPackUI();
+}
+async function reconcileApply() {
+  const v = verifyView();
+  const add = v.outside.map(e => e.id), remove = v.unconfirmed.map(c => c.id);
+  if (!add.length && !remove.length) { showFlash('ok', '記録と実物は一致しています'); return; }
+  const list = (arr, f) => arr.slice(0, 8).map(f).join('、') + (arr.length > 8 ? ` ほか${arr.length - 8}件` : '');
+  const msg = `記録を実物に合わせます\n` +
+    (add.length ? `\n追加（梱包）${add.length}件: ${list(v.outside, e => e.name)}` : '') +
+    (remove.length ? `\n削除（開封）${remove.length}件: ${list(v.unconfirmed, c => c.name)}` : '');
+  if (!confirm(msg)) return;
+  const r = await apiCall('POST', `/api/equipment/${encodeURIComponent(G.packContainerId)}/reconcile`, { add, remove, operator: G.operator });
+  if (!r.ok) { showFlash('ng', '記録の修正に失敗しました'); return; }
+  const name = PC.container.name;
+  await syncEquipment();
+  PV = { scanned: new Map() };
+  const sk = r.j.skipped.length;
+  showFlash(sk ? 'warn' : 'ok', `🔍 照合を反映: 追加${r.j.added}件・削除${r.j.removed}件` + (sk ? `（${sk}件は反映できませんでした）` : ''));
+  addRecent(name, 'ok', false, `🔍照合 +${r.j.added}/-${r.j.removed}`);
+  G.checkCount += r.j.added + r.j.removed; updateStatusBar();
+  await refreshPack();
+}
+
+// ----- 描画 -----
+function pkRow(e, btn, sub) {
+  const loc = e.current_loc ? locNameOf(e.current_loc) : '';
+  return `<div class="pk-row"><div class="pk-main"><div class="pk-name">${e.category === 'コンテナ' ? '📦 ' : ''}${esc(e.name)}${e.inop ? '<span class="pk-badge ng">故障</span>' : ''}</div>` +
+    `<div class="pk-sub">${esc(e.id)}${sub ? ' · ' + esc(sub) : loc ? ' · ' + esc(loc) : ''}</div></div>${btn || ''}</div>`;
+}
+function renderPackUI() {
+  const sec = document.getElementById('packSection');
+  const recent = document.getElementById('recentWrap');
+  sec.style.display = G.packMode ? '' : 'none';
+  recent.style.display = G.packMode ? 'none' : '';
+  if (!G.packMode) { sec.innerHTML = ''; return; }
+
+  const tabs = `<div class="pk-tabs">${Object.entries(PACK_ACTIONS).map(([k, l]) =>
+    `<button class="${G.packAction === k ? 'on' : ''}" onclick="setPackAction('${k}')">${l}</button>`).join('')}</div>`;
+
+  if (!G.packContainerId) {
+    sec.innerHTML = `<div class="pk-wrap">${tabs}<div class="pk-card"><div class="pk-title">📦 コンテナを選択</div>
+      <select onchange="selectPackContainer(this.value)"><option value="">-- コンテナを選ぶ --</option>
+      ${packContainers().map(c => `<option value="${esc(c.id)}">${esc(c.name)}（${esc(c.id)}${c.current_loc ? ' · ' + esc(locNameOf(c.current_loc)) : ''}）</option>`).join('')}</select>
+      <div class="pk-hint">コンテナのバーコードをスキャンしても選べます。上の検索欄からも探せます。</div></div></div>`;
+    return;
+  }
+  if (!PC) { sec.innerHTML = `<div class="pk-wrap">${tabs}<div class="pk-hint">読み込み中...</div></div>`; return; }
+
+  const c = PC.container, n = PC.contents.length;
+  const banner = `<div class="pk-card pk-banner"><div class="pk-bn-info"><div class="pk-bn-main">📦 ${esc(c.name)}</div>
+    <div class="pk-bn-sub">${esc(c.id)} · ${esc(locNameOf(c.current_loc) || '現在地不明')} · 中身${n}件</div></div>
+    <div class="pk-bn-btns"><button onclick="leavePackContainer(false)">変更</button><button onclick="leavePackContainer(true)">終了</button></div></div>`;
+  let body = '';
+  if (G.packAction === 'pack') {
+    body = `<div class="pk-card"><div class="pk-title">中身（${n}件）</div>${n ? PC.contents.map(e =>
+      pkRow(e, PS.packed.includes(e.id) ? `<button class="pk-btn" onclick="undoPack('${esc(e.id)}')">取消</button>` : '')).join('')
+      : '<div class="pk-hint">空です。機材をスキャンまたは検索して梱包します。</div>'}</div>`;
+  } else if (G.packAction === 'unpack') {
+    body = `<div class="pk-card"><div class="pk-switch"><button class="${G.unpackAll ? '' : 'on'}" onclick="setUnpackAll(false)">一部出す</button><button class="${G.unpackAll ? 'on' : ''}" onclick="setUnpackAll(true)">全部出す</button></div>
+      ${G.unpackAll ? `<button class="pk-big" onclick="unpackAllGo()">全部出す（${n}件）</button>`
+        : '<div class="pk-hint">出す機材をスキャン、または一覧の「出す」を押します。</div>'}</div>
+      <div class="pk-card"><div class="pk-title">中身（${n}件）</div>${n ? PC.contents.map(e =>
+        pkRow(e, G.unpackAll ? '' : `<button class="pk-btn" onclick="unpackById('${esc(e.id)}')">出す</button>`)).join('')
+        : '<div class="pk-hint">空です。</div>'}</div>`;
+  } else {
+    const v = verifyView();
+    const sec2 = (cls, title, arr, f) => `<div class="pk-card"><div class="pk-sec-h ${cls}">${title}（${arr.length}件）</div>${arr.length ? arr.map(f).join('') : '<div class="pk-hint">なし</div>'}</div>`;
+    const placeOf = e => e.parent_id ? ((eqById(e.parent_id) || {}).name || e.parent_id) : '単体';
+    body = `<div class="pk-hint" style="margin:0 2px 8px;">実物をスキャンしてください（${PV.scanned.size}件スキャン済み）</div>` +
+      sec2('ok', '✓ 確認済み', [...v.confirmed, ...v.nested], e => pkRow(e, '', v.nested.includes(e) ? `入れ子: ${placeOf(e)}` : '')) +
+      sec2('warn', '⚠ 未確認（記録にあるが未スキャン）', v.unconfirmed, e => pkRow(e)) +
+      sec2('ng', '❗ 記録外（スキャンしたが記録上は別）', v.outside, e => pkRow(e, '', `記録: ${placeOf(e)}`)) +
+      (PC.has_standard ? `<div class="pk-card"><div class="pk-sec-h">標準との差（記録上の中身）</div>
+        ${PC.missing.length ? `<div class="pk-sec-h warn">不足（${PC.missing.length}件）</div>${PC.missing.map(x => pkRow({ id: x.id, name: x.name || x.id, category: x.category }, '', x.exists ? '' : '登録なし')).join('')}` : ''}
+        ${PC.extra.length ? `<div class="pk-sec-h ng">標準外（${PC.extra.length}件）</div>${PC.extra.map(x => pkRow(x)).join('')}` : ''}
+        ${!PC.missing.length && !PC.extra.length ? '<div class="pk-hint">標準どおりです</div>' : ''}</div>` : '') +
+      `<div class="pk-foot"><button class="pk-big" onclick="reconcileApply()">記録を実物に合わせる（追加${v.outside.length}・削除${v.unconfirmed.length}）</button>
+        <button class="pk-btn" onclick="leavePackContainer(true)">記録は変えずに終了</button></div>`;
+  }
+  sec.innerHTML = `<div class="pk-wrap">${tabs}${banner}${body}</div>`;
+}
+
 // ===== CP進捗（機材のみ。スキップ指定は分母から除外） =====
 let _prog = null, _progDeb = null;
 function renderProgress() {
@@ -763,6 +1065,14 @@ function updateStatusBar() {
   const cpEl = document.getElementById('bbCp');
   cpEl.textContent = G.cpName || 'CP未選択';
   cpEl.style.color = G.cpName ? '' : 'var(--muted)';
+  if (G.packMode) {
+    const cn = G.packContainerId && PC ? PC.container.name : '';
+    const sbc = document.getElementById('sbCheckpoint');
+    sbc.textContent = cn ? '📦 ' + cn : '📦 コンテナ未選択';
+    sbc.className = 'sb-val' + (cn ? '' : ' none');
+    cpEl.textContent = cn || 'コンテナ';
+    cpEl.style.color = cn ? '' : 'var(--muted)';
+  }
   if (!G.cpId) _prog = null;
   renderProgress();
   renderDevStrip();
@@ -772,6 +1082,12 @@ function renderDevStrip() {
   h.textContent = G.homeLocId ? `端末の拠点: ${G.homeLocName}` : '端末の拠点: 未設定';
   h.className = 'ds-home' + (G.homeLocId ? '' : ' none');
   const t = document.getElementById('dsType');
+  if (G.packMode) {
+    t.style.display = '';
+    t.textContent = PACK_ACTIONS[G.packAction];
+    t.className = 'ds-type load';
+    return;
+  }
   t.style.display = G.eventId ? 'none' : '';
   t.textContent = G.simpleType === '出' ? '📤 出（貸出）' : G.simpleType === '納' ? '📥 納（返却）' : '🚚 積載';
   t.className = 'ds-type ' + (G.simpleType === '出' ? 'out' : G.simpleType === '納' ? 'in' : 'load');
@@ -791,6 +1107,11 @@ function openSettings(section) {
   } else if (section === 'event') {
     title.textContent = 'イベントを選択';
     body.innerHTML = `
+      <div class="sect-label">モード</div>
+      <div class="two-grid" style="margin-bottom:16px;">
+        <button class="op-btn ${G.packMode ? '' : 'active'}" onclick="setPackMode(false)">📋 イベント/単発</button>
+        <button class="op-btn ${G.packMode ? 'active' : ''}" onclick="setPackMode(true)">📦 梱包</button>
+      </div>
       <select onchange="selectEvent(this.value)">
         <option value="">-- 単発モード --</option>
         ${G.events.filter(e => !e.archived_at).map(e =>
@@ -837,7 +1158,7 @@ const VEHICLE_TYPES = ['vehicle', 'cart', '機材車', '台車'];
 function vehicleList() { return (G.locations || []).filter(l => VEHICLE_TYPES.includes(l.type)); }
 function renderLoadStrip() {
   const el = document.getElementById('loadStrip');
-  el.style.display = G.vehicleId ? 'block' : 'none';
+  el.style.display = G.vehicleId && !G.packMode ? 'block' : 'none';
   document.getElementById('loadStripName').textContent = G.vehicleName;
 }
 function renderVehList() {
@@ -883,7 +1204,8 @@ function saveStart() {
   if (!G.started) return;
   try {
     localStorage.setItem(START_KEY, JSON.stringify({
-      operator: G.operator, homeLocId: G.homeLocId, mode: G.eventId ? 'event' : 'simple',
+      operator: G.operator, homeLocId: G.homeLocId, mode: G.packMode ? 'pack' : G.eventId ? 'event' : 'simple',
+      packAction: G.packAction, unpackAll: G.unpackAll,
       eventId: G.eventId, cpId: G.cpId, cpName: G.cpName, cpDirection: G.cpDirection,
       simpleType: G.simpleType === '積載' ? '出' : G.simpleType,
     }));
@@ -891,7 +1213,8 @@ function saveStart() {
 }
 function draftFromSaved() {
   const v = loadSavedStart() || {};
-  const d = { operator: '', homeLocId: '', mode: v.mode === 'simple' ? 'simple' : 'event', eventId: '', cpId: '', cpName: '', cpDirection: '',
+  const d = { operator: '', homeLocId: '', mode: v.mode === 'simple' ? 'simple' : v.mode === 'pack' ? 'pack' : 'event',
+              packAction: ['pack', 'unpack', 'verify'].includes(v.packAction) ? v.packAction : 'pack', unpackAll: !!v.unpackAll, eventId: '', cpId: '', cpName: '', cpDirection: '',
               simpleType: v.simpleType === '納' ? '納' : '出', vehicleId: '', cps: null, invalid: [], hasSaved: !!loadSavedStart() };
   if (G.operators.some(o => o.name === v.operator)) d.operator = v.operator;
   if (homeLocList().some(l => l.id === v.homeLocId)) d.homeLocId = v.homeLocId;
@@ -947,6 +1270,12 @@ function renderStart() {
         <button class="op-btn ${S.vehicleId ? '' : 'active'}" onclick="startPick('veh', -1)">なし</button>
         ${veh.map((v, i) => `<button class="op-btn ${v.id === S.vehicleId ? 'active' : ''}" onclick="startPick('veh', ${i})">🚚 ${esc(v.name)}</button>`).join('')}
       </div>` : ''}`;
+  } else if (S.mode === 'pack') {
+    modeHtml = `
+      <div class="sect-label">梱包の動作</div>
+      <div class="three-grid">${Object.entries(PACK_ACTIONS).map(([k, l]) =>
+        `<button class="op-btn ${S.packAction === k ? 'active' : ''}" onclick="startPick('pack', '${k}')">${l}</button>`).join('')}</div>
+      <div style="margin-top:8px; font-size:12px; color:var(--muted);">コンテナは開始後に選びます（コンテナのバーコードをスキャンしても選べます）</div>`;
   } else {
     modeHtml = `
       <div class="sect-label">単発の種別</div>
@@ -966,9 +1295,10 @@ function renderStart() {
       </select>
     </div>
     <div class="sect-label">モード</div>
-    <div class="two-grid">
+    <div class="three-grid">
       <button class="op-btn ${S.mode === 'event' ? 'active' : ''}" onclick="startPick('mode', 'event')">📋 イベント</button>
-      <button class="op-btn ${S.mode === 'simple' ? 'active' : ''}" onclick="startPick('mode', 'simple')">📦 単発</button>
+      <button class="op-btn ${S.mode === 'simple' ? 'active' : ''}" onclick="startPick('mode', 'simple')">📤 単発</button>
+      <button class="op-btn ${S.mode === 'pack' ? 'active' : ''}" onclick="startPick('mode', 'pack')">📦 梱包</button>
     </div>
     ${modeHtml}`;
 }
@@ -984,6 +1314,7 @@ function startPick(kind, v) {
   else if (kind === 'home') S.homeLocId = v === '' ? '' : homeLocList()[Number(v)].id;
   else if (kind === 'mode') { S.mode = v; }
   else if (kind === 'type') S.simpleType = v;
+  else if (kind === 'pack') S.packAction = v;
   else if (kind === 'veh') S.vehicleId = v < 0 ? '' : vehicleList()[v].id;
   else if (kind === 'event') {
     S.eventId = v; S.cpId = ''; S.cpName = ''; S.cpDirection = ''; S.cps = null;
@@ -1010,7 +1341,7 @@ function startGo() {
   if (S.mode === 'event') {
     if (!S.eventId) bad.push('event');
     else if (!S.cpId) bad.push('cp');
-  } else if (S.simpleType === '納' && !S.homeLocId) bad.push('home');
+  } else if (S.mode === 'simple' && S.simpleType === '納' && !S.homeLocId) bad.push('home');
   if (bad.length) {
     S.invalid = bad; renderStart();
     document.querySelector('#startBody .invalid')?.scrollIntoView({ block: 'center' });
@@ -1029,34 +1360,23 @@ function startGo() {
     G.vehicleId = '';
   }
   G.vehicleName = vehicleList().find(v => v.id === G.vehicleId)?.name || '';
+  G.packMode = S.mode === 'pack'; G.packAction = S.packAction; G.unpackAll = S.unpackAll;
+  G.packContainerId = ''; PC = null; PV = { scanned: new Map() }; PS = { packed: [] };
   G._arrNoticed = false; _prog = null; G.started = true;
   G.eventItems = []; G.checkStatus = [];
   saveStart();
   document.getElementById('startOverlay').classList.remove('show');
-  updateStatusBar(); renderLoadStrip();
+  updateStatusBar(); renderLoadStrip(); renderPackUI();
   refreshProgress();
 }
 function endWork() {
   if (!confirm('業務を終了しますか？（作業者と積載先を解除します）')) return;
   G.operator = ''; G.vehicleId = ''; G.vehicleName = ''; G.started = false;
+  G.packMode = false; G.packContainerId = ''; PC = null;
   closeSettings();
-  updateStatusBar(); renderLoadStrip();
+  updateStatusBar(); renderLoadStrip(); renderPackUI();
   openStart();
 }
-// 発(または方向なし)のCPのときだけ積載する。着CPでは積載せず、最初の1回だけ注意を出す
-function vehicleForCheck() { return G.vehicleId && G.cpDirection !== '着' ? G.vehicleId : ''; }
-function arrivalNotice() {
-  if (G.vehicleId && G.cpDirection === '着' && !G._arrNoticed) { G._arrNoticed = true; return ' · 到着CPなので積載しません（降ろす動作になります）'; }
-  return '';
-}
-function loadText(res) {
-  const l = res && res.loaded;
-  if (!l) return '';
-  if (l.loaded.length) return ` · 🚚 → ${G.vehicleName}に積載${l.loaded.length > 1 ? `（${l.loaded.length}件）` : ''}`;
-  if (l.already.length) return ` · 🚚 ${G.vehicleName}に積載済み`;
-  return '';
-}
-
 // 発(または方向なし)のCPのときだけ積載する。着CPでは積載せず、最初の1回だけ注意を出す
 function vehicleForCheck() { return G.vehicleId && G.cpDirection !== '着' ? G.vehicleId : ''; }
 function arrivalNotice() {
@@ -1075,6 +1395,7 @@ function selectOperator(name) {
   G.operator = name; saveStart(); updateStatusBar(); closeSettings();
 }
 async function selectEvent(eventId) {
+  if (G.packMode) { G.packMode = false; G.packContainerId = ''; PC = null; renderPackUI(); }
   G.eventId   = eventId;
   G.eventName = G.events.find(e => e.id === eventId)?.name || '';
   G.cpId = ''; G.cpName = ''; G.cpDirection = ''; G._arrNoticed = false;
