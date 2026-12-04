@@ -74,4 +74,23 @@
       });
     });
   }
+
+  // 団体名: /api/auth/status は認証不要。[data-kf-org] に団体名を入れ、タブ名にも付ける
+  let orgPromise = null;
+  window.kfOrg = function () {
+    if (!orgPromise) orgPromise = origFetch('/api/auth/status').then(r => (r.ok ? r.json() : null)).catch(() => null);
+    return orgPromise;
+  };
+  const style = document.createElement('style');
+  style.textContent = '.kf-org{display:inline-block;max-width:40vw;margin-left:10px;font-size:.8em;font-weight:normal;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}.kf-org:empty{display:none;}';
+  document.head.appendChild(style);
+  function applyOrg() {
+    window.kfOrg().then(s => {
+      if (!s || !s.name) return;
+      document.querySelectorAll('[data-kf-org]').forEach(el => { el.textContent = s.name; });
+      if (!document.title.startsWith(s.name)) document.title = s.name + ' - ' + document.title;
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyOrg);
+  else applyOrg();
 })();
