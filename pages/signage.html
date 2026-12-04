@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KizaiFlow - サイネージ</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:#080c14; --bg2:#0d1220; --bg3:#111827; --border:#1a2340; --text:#e2e8f0; --muted:#6b7a90;
+  --ok:#22c55e; --ok-bg:rgba(34,197,94,.12); --warn:#f59e0b; --warn-bg:rgba(245,158,11,.12);
+  --danger:#ef4444; --danger-bg:rgba(239,68,68,.12); --blue:#3b82f6; --blue-bg:rgba(59,130,246,.12);
+}
+html, body { height: 100%; }
+body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: var(--text);
+       overflow: hidden; display: flex; flex-direction: column; font-size: 16px; }
+
+.hdr { background: var(--bg2); border-bottom: 1px solid var(--border); padding: 0 32px; height: 64px;
+       display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; gap: 16px; }
+.hdr-title { font-size: 20px; font-weight: 700; letter-spacing: 1px; white-space: nowrap; }
+.hdr-title span { color: var(--blue); }
+.hdr-meta { display: flex; gap: 24px; align-items: center; }
+.hdr-badge { font-size: 16px; font-weight: bold; padding: 6px 16px; border-radius: 8px; white-space: nowrap;
+             background: var(--blue-bg); border: 1px solid var(--blue); color: var(--blue); }
+.hdr-badge.hq { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.hdr-clock { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 2px; }
+.hdr-date { font-size: 13px; color: var(--muted); text-align: right; }
+.refresh { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: blink 2s infinite; }
+.dot.err { background: var(--danger); animation: none; }
+@keyframes blink { 0%,100% { opacity: 1 } 50% { opacity: .2 } }
+.btn-back { padding: 6px 14px; background: transparent; border: 1px solid #2a3a50; border-radius: 8px;
+            color: var(--muted); font-size: 13px; cursor: pointer; }
+
+#modeSelect, #locSelect { flex: 1; display: flex; flex-direction: column; align-items: center;
+                          justify-content: center; gap: 28px; padding: 24px; }
+#locSelect { display: none; }
+.mode-title { font-size: 28px; font-weight: bold; color: var(--muted); }
+.cards { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; max-width: 960px; }
+.card { min-width: 200px; padding: 32px 36px; border: 2px solid var(--border); border-radius: 16px;
+        background: var(--bg2); text-align: center; cursor: pointer; transition: all .2s; }
+.card:hover { border-color: var(--blue); background: var(--blue-bg); transform: translateY(-3px); }
+.card .ic { font-size: 48px; margin-bottom: 12px; }
+.card .nm { font-size: 20px; font-weight: bold; }
+.card .ds { font-size: 13px; color: var(--muted); margin-top: 6px; }
+
+#hqView, #locView { display: none; flex: 1; min-height: 0; padding: 16px 24px; gap: 16px; }
+#hqView.show { display: grid; grid-template-columns: 1fr 1.2fr; grid-template-rows: auto minmax(0, 1.6fr) minmax(0, 1fr); }
+#locView.show { display: grid; grid-template-columns: 1fr 340px; }
+.panel { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
+         display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+.panel-hdr { padding: 12px 20px; border-bottom: 1px solid var(--border); display: flex;
+             align-items: center; justify-content: space-between; flex-shrink: 0; }
+.p-title { font-size: 13px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+.p-count { font-size: 13px; color: var(--blue); font-weight: bold; }
+.panel-body { flex: 1; overflow-y: auto; padding: 12px 20px; }
+.empty { padding: 32px; text-align: center; color: var(--muted); font-size: 15px; }
+
+.ev-name { font-size: 20px; font-weight: bold; margin-bottom: 10px; }
+.ev-name small { font-size: 13px; color: var(--muted); font-weight: normal; margin-left: 6px; }
+.cp-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.cp-label { font-size: 14px; color: var(--muted); width: 190px; flex-shrink: 0; white-space: nowrap;
+            overflow: hidden; text-overflow: ellipsis; }
+.bar-wrap { flex: 1; background: var(--bg3); border-radius: 6px; height: 24px; position: relative; overflow: hidden; }
+.bar { height: 100%; border-radius: 6px; transition: width .6s ease; }
+.bar.done { background: var(--ok); } .bar.partial { background: var(--warn); } .bar.zero { background: var(--border); }
+.frac { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 13px; font-weight: bold; color: #fff; }
+.ev-sep { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+.dir { font-size: 11px; padding: 2px 8px; border-radius: 8px; font-weight: bold; margin-right: 6px; }
+.dir-depart { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
+.dir-arrive { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }
+
+.stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.stat { background: var(--bg3); border-radius: 10px; padding: 12px; text-align: center; border: 1px solid var(--border); }
+.stat-num { font-size: 34px; font-weight: 800; line-height: 1; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.stat-lbl { font-size: 12px; color: var(--muted); }
+.s-ok .stat-num { color: var(--ok); } .s-ev .stat-num { color: var(--blue); }
+.s-out .stat-num { color: var(--warn); } .s-inop .stat-num { color: var(--danger); }
+
+.row { display: flex; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--border); gap: 14px; }
+.row:last-child { border-bottom: none; }
+.row-ic { font-size: 26px; }
+.row-main { flex: 1; min-width: 0; }
+.row-name { font-size: 16px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-meta { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { font-size: 12px; padding: 3px 10px; border-radius: 10px; font-weight: bold; flex-shrink: 0; white-space: nowrap; }
+.pill-blue { background: var(--blue-bg); color: var(--blue); border: 1px solid var(--blue); }
+.pill-ok { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }
+.pill-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn); }
+.pill-danger { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger); }
+.log-ts { font-size: 13px; color: var(--muted); width: 52px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+.loc-side { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.side-box { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
+.side-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.side-row:last-child { border-bottom: none; }
+.side-key { font-size: 14px; color: var(--muted); } .side-val { font-size: 18px; font-weight: bold; }
+.sch-row { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.sch-row:last-child { border-bottom: none; }
+.sch-ev { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.sch-name { font-size: 15px; font-weight: bold; }
+.sch-date { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+.map-body { position: relative; padding: 0; overflow: hidden; }
+#map { position: absolute; inset: 0; background: var(--bg3); }
+#map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.8); }
+.leaflet-container { font-family: inherit; }
+#mapEmpty { position: absolute; inset: 0; z-index: 500; display: none; align-items: center; justify-content: center;
+            pointer-events: none; font-size: 22px; font-weight: bold; color: var(--text);
+            text-shadow: 0 2px 8px #000; }
+#mapLegend { position: absolute; left: 12px; bottom: 12px; z-index: 600; background: rgba(13,18,32,.88);
+             border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.7; }
+#mapLegend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.veh-pin { display: flex; flex-direction: column; align-items: center; width: 160px; margin-left: -80px; }
+.veh-dot { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+           font-size: 24px; background: #0d1220; border: 4px solid var(--blue); box-shadow: 0 2px 10px rgba(0,0,0,.6); }
+.veh-label { margin-top: 4px; padding: 2px 10px; border-radius: 8px; background: rgba(13,18,32,.92); color: #fff;
+             font-size: 16px; font-weight: bold; white-space: nowrap; border: 1px solid var(--border); }
+.veh-pin.driving .veh-dot { border-color: var(--blue); }
+.veh-pin.loading .veh-dot { border-color: var(--warn); }
+.veh-pin.stale .veh-dot { border-color: #6b7280; filter: grayscale(1); opacity: .8; }
+.veh-pin.stale .veh-label { color: #9ca3af; }
+
+@media (max-width: 900px) {
+  html, body { height: auto; }
+  body { overflow: visible; min-height: 100%; }
+  #hqView.show, #locView.show { flex: none; }
+  .panel { flex-shrink: 0; }
+  .hdr { height: auto; padding: 10px 14px; flex-wrap: wrap; }
+  .hdr-meta { flex-wrap: wrap; gap: 10px 16px; }
+  .hdr-clock { font-size: 22px; }
+  #hqView.show, #locView.show { display: flex; flex-direction: column; padding: 12px; }
+  .panel { max-height: none; } .panel-body { overflow: visible; }
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .cp-label { width: 120px; }
+  #mapPanel { height: 360px; flex-shrink: 0; }
+}
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <div class="hdr-title">KizaiFlow <span>サイネージ</span></div>
+  <div class="hdr-meta">
+    <div id="badge" class="hdr-badge" style="display:none;"></div>
+    <button id="btnBack" class="btn-back" style="display:none;" onclick="backToSelect()">← 表示切替</button>
+    <div class="refresh"><span class="dot" id="dot"></span><span id="refreshTxt">読み込み中</span></div>
+    <div>
+      <div class="hdr-clock" id="clock">--:--:--</div>
+      <div class="hdr-date" id="dateDisp"></div>
+    </div>
+  </div>
+</div>
+
+<div id="modeSelect">
+  <div class="mode-title">表示モードを選択</div>
+  <div class="cards">
+    <div class="card" data-view="hq"><div class="ic">🏢</div><div class="nm">HQ ダッシュボード</div><div class="ds">全体進捗・車両・在庫概況</div></div>
+    <div class="card" data-view="loc"><div class="ic">📍</div><div class="nm">拠点サイネージ</div><div class="ds">在庫一覧・チェックポイント予定</div></div>
+  </div>
+</div>
+
+<div id="locSelect">
+  <div class="mode-title">拠点を選択</div>
+  <div class="cards" id="locCards"></div>
+  <button class="btn-back" onclick="showModeSelect()">← 戻る</button>
+</div>
+
+<div id="hqView">
+  <div class="panel" style="grid-column:1; grid-row:1 / span 2;">
+    <div class="panel-hdr"><span class="p-title">イベント進捗</span><span class="p-count" id="evCount">-</span></div>
+    <div class="panel-body" id="hqEvents"><div class="empty">読み込み中...</div></div>
+  </div>
+  <div class="panel" style="grid-column:2; grid-row:1;">
+    <div class="panel-hdr"><span class="p-title">機材概況</span></div>
+    <div class="panel-body" id="hqStats"></div>
+  </div>
+  <div class="panel" id="mapPanel" style="grid-column:2; grid-row:2;">
+    <div class="panel-hdr"><span class="p-title">車両マップ</span><span class="p-count" id="mapCount">-</span></div>
+    <div class="panel-body map-body">
+      <div id="map"></div>
+      <div id="mapEmpty">車両の位置情報なし</div>
+      <div id="mapLegend">
+        <div><i style="background:var(--blue)"></i>回送</div>
+        <div><i style="background:var(--warn)"></i>積載</div>
+        <div><i style="background:#6b7280"></i>30分以上更新なし</div>
+      </div>
+    </div>
+  </div>
+  <div class="panel" style="grid-column:1; grid-row:3;">
+    <div class="panel-hdr"><span class="p-title">最近のチェック</span></div>
+    <div class="panel-body" id="hqRecent"><div class="empty">読み込み中...</div></div>
+  </div>
+  <div class="panel" style="grid-column:2; grid-row:3;">
+    <div class="panel-hdr"><span class="p-title">車両・台車</span><span class="p-count" id="vehCount">-</span></div>
+    <div class="panel-body" id="hqVehicles"><div class="empty">読み込み中...</div></div>
+  </div>
+</div>
+
+<div id="locView">
+  <div class="panel">
+    <div class="panel-hdr"><span class="p-title">在庫機材</span><span class="p-count" id="locEqCount">-</span></div>
+    <div class="panel-body" id="locEq"><div class="empty">読み込み中...</div></div>
+  </div>
+  <div class="loc-side">
+    <div class="side-box">
+      <div class="p-title" style="margin-bottom:10px;">在庫内訳</div>
+      <div id="locStats"></div>
+    </div>
+    <div class="panel" style="flex:1;">
+      <div class="panel-hdr"><span class="p-title">チェックポイント予定</span></div>
+      <div class="panel-body" id="locSchedule"><div class="empty">なし</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const REFRESH_MS = 30000;
+const VEHICLE_TYPES = ['vehicle', 'cart', '機材車', '台車'];
+const STALE_MS = 30 * 60 * 1000;
+const DEFAULT_CENTER = [38.26, 140.87];
+const G = { view: '', locId: '', eventId: '', init: null, signage: null, gps: [], timer: null,
+            map: null, markers: new Map(), fitted: false };
+
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const $ = id => document.getElementById(id);
+
+class AuthError extends Error {}
+async function apiGet(path) {
+  const res = await fetch(path, { credentials: 'same-origin' });
+  if (res.status === 401) throw new AuthError('unauthorized');
+  if (!res.ok) throw new Error(path + ' ' + res.status);
+  return res.json();
+}
+
+function tickClock() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  $('clock').textContent = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  $('dateDisp').textContent = `${d.getMonth() + 1}月${d.getDate()}日（${'日月火水木金土'[d.getDay()]}）`;
+}
+setInterval(tickClock, 1000); tickClock();
+
+function hhmm(ts) {
+  const d = new Date(ts);
+  if (isNaN(d)) return String(ts || '').slice(11, 16);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function ago(ts) {
+  const m = Math.floor((Date.now() - new Date(ts).getTime()) / 60000);
+  if (isNaN(m)) return '';
+  if (m < 1) return 'たった今';
+  if (m < 60) return m + '分前';
+  if (m < 1440) return Math.floor(m / 60) + '時間前';
+  return Math.floor(m / 1440) + '日前';
+}
+const locIcon = t => ({ vehicle:'🚛', '機材車':'🚛', cart:'🛒', '台車':'🛒', venue:'🎪', '会場':'🎪' }[t] || '🏠');
+const dirBadge = d => d ? `<span class="dir ${d === '発' ? 'dir-depart' : 'dir-arrive'}">${esc(d)}</span>` : '';
+
+function setUrl() {
+  const q = new URLSearchParams();
+  if (G.view) q.set('view', G.view);
+  if (G.view === 'loc' && G.locId) q.set('loc', G.locId);
+  if (G.eventId) q.set('event', G.eventId);
+  const s = q.toString();
+  history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
+}
+
+async function loadAll() {
+  try {
+    const wantsGps = G.view === 'hq';
+    const [init, signage, gps] = await Promise.all([
+      apiGet('/api/init'),
+      apiGet('/api/signage' + (G.eventId ? '?event=' + encodeURIComponent(G.eventId) : '')),
+      wantsGps ? apiGet('/api/vehicles/gps') : Promise.resolve(G.gps),
+    ]);
+    G.init = init; G.signage = signage; G.gps = gps || [];
+    $('dot').className = 'dot';
+    $('refreshTxt').textContent = hhmm(new Date()) + ' 更新';
+    render();
+  } catch (e) {
+    $('dot').className = 'dot err';
+    $('refreshTxt').textContent = e instanceof AuthError
+      ? '認証が必要です（トップページでログインしてください）'
+      : 'エラー: ' + e.message;
+  }
+}
+
+function startRefresh() {
+  clearInterval(G.timer);
+  G.timer = setInterval(loadAll, REFRESH_MS);
+}
+
+function show(id, on, display) { $(id).style.display = on ? (display || '') : 'none'; }
+
+function showModeSelect() {
+  G.view = ''; G.locId = ''; clearInterval(G.timer);
+  $('hqView').classList.remove('show'); $('locView').classList.remove('show');
+  show('locSelect', false); show('modeSelect', true, 'flex');
+  show('badge', false); show('btnBack', false);
+  setUrl();
+}
+function backToSelect() { showModeSelect(); }
+
+async function showLocSelect() {
+  show('modeSelect', false); show('locSelect', true, 'flex');
+  if (!G.init) { try { G.init = await apiGet('/api/init'); } catch (e) { $('refreshTxt').textContent = 'エラー: ' + e.message; } }
+  const locs = G.init?.locations || [];
+  $('locCards').innerHTML = locs.map(l =>
+    `<div class="card" data-loc="${esc(l.id)}"><div class="ic">${locIcon(l.type)}</div>` +
+    `<div class="nm">${esc(l.name)}</div><div class="ds">${esc(l.type)}</div></div>`).join('') ||
+    '<div class="empty">拠点なし</div>';
+}
+
+function start(view, locId) {
+  G.view = view; G.locId = locId || ''; G.fitted = false;
+  show('modeSelect', false); show('locSelect', false);
+  $('hqView').classList.toggle('show', view === 'hq');
+  $('locView').classList.toggle('show', view === 'loc');
+  show('btnBack', true);
+  setUrl();
+  loadAll();
+  startRefresh();
+}
+
+document.addEventListener('click', e => {
+  const view = e.target.closest('[data-view]');
+  if (view) { view.dataset.view === 'hq' ? start('hq') : showLocSelect(); return; }
+  const loc = e.target.closest('[data-loc]');
+  if (loc) start('loc', loc.dataset.loc);
+});
+
+function render() {
+  if (G.view === 'hq') renderHq();
+  else if (G.view === 'loc') renderLoc();
+}
+
+function renderHq() {
+  const badge = $('badge');
+  badge.textContent = '🏢 HQ' + (G.eventId ? ' · ' + (G.signage.events[0]?.name || G.eventId) : '');
+  badge.className = 'hdr-badge hq'; badge.style.display = '';
+
+  const events = G.signage.events;
+  $('evCount').textContent = events.length + '件';
+  $('hqEvents').innerHTML = events.map(ev => {
+    const rows = ev.cps.map(cp => {
+      const pct = cp.total > 0 ? Math.round(cp.done / cp.total * 100) : 0;
+      const cls = cp.total > 0 && cp.done >= cp.total ? 'done' : cp.done > 0 ? 'partial' : 'zero';
+      const label = (cp.date ? cp.date.slice(5) + ' ' : '') + (cp.loc_name || cp.name);
+      return `<div class="cp-row"><div class="cp-label">${dirBadge(cp.direction)}${esc(label)}</div>` +
+        `<div class="bar-wrap"><div class="bar ${cls}" style="width:${cls === 'zero' ? 0 : pct}%"></div>` +
+        `<span class="frac">${cp.done}/${cp.total}</span></div></div>`;
+    }).join('') || '<div style="color:var(--muted); font-size:13px;">チェックポイントなし</div>';
+    return `<div><div class="ev-name">${esc(ev.name)}<small>計${ev.total}件</small></div>${rows}</div>`;
+  }).join('<hr class="ev-sep">') || '<div class="empty">進行中のイベントなし</div>';
+
+  const eq = G.init.equipment || [];
+  const n = f => eq.filter(f).length;
+  $('hqStats').innerHTML = '<div class="stat-grid">' +
+    `<div class="stat s-ok"><div class="stat-num">${n(e => e.status === '在庫' && !e.inop)}</div><div class="stat-lbl">在庫</div></div>` +
+    `<div class="stat s-ev"><div class="stat-num">${n(e => e.status === '移動中' || e.status === 'イベント中')}</div><div class="stat-lbl">移動中</div></div>` +
+    `<div class="stat s-out"><div class="stat-num">${n(e => e.status === '貸出中')}</div><div class="stat-lbl">貸出中</div></div>` +
+    `<div class="stat s-inop"><div class="stat-num">${n(e => e.inop)}</div><div class="stat-lbl">故障</div></div></div>`;
+
+  renderVehicles();
+  renderMap();
+
+  $('hqRecent').innerHTML = G.signage.recent.map(r =>
+    `<div class="row"><div class="log-ts">${esc(hhmm(r.ts))}</div>` +
+    `<div class="row-main"><div class="row-name">${esc(r.item_name)}</div>` +
+    `<div class="row-meta">${esc(r.operator || '')}</div></div>` +
+    `<div class="pill pill-ok">${dirBadge(r.direction)}${esc(r.cp_name || '')}</div></div>`
+  ).join('') || '<div class="empty">チェック履歴なし</div>';
+}
+
+function renderVehicles() {
+  const vehicles = (G.init.locations || []).filter(l => VEHICLE_TYPES.includes(l.type));
+  const live = new Map(G.gps.map(v => [v.loc_id, v]));
+  const ids = new Set([...vehicles.map(v => v.id), ...live.keys()]);
+  $('vehCount').textContent = ids.size + '台';
+  if (!ids.size) { $('hqVehicles').innerHTML = '<div class="empty">車両・台車の登録なし</div>'; return; }
+
+  const nameOf = new Map(vehicles.map(v => [v.id, v]));
+  $('hqVehicles').innerHTML = [...ids].map(id => {
+    const g = live.get(id), l = nameOf.get(id);
+    const name = g?.name || l?.name || id;
+    if (!g) {
+      return `<div class="row"><div class="row-ic">${locIcon(l?.type)}</div><div class="row-main">` +
+        `<div class="row-name">${esc(name)}</div><div class="row-meta">GPS未送信</div></div>` +
+        `<div class="pill pill-ok">待機</div></div>`;
+    }
+    const cls = g.mode === '回送' ? 'pill-blue' : 'pill-warn';
+    return `<div class="row"><div class="row-ic">${locIcon(g.type)}</div><div class="row-main">` +
+      `<div class="row-name">${esc(name)}</div>` +
+      `<div class="row-meta">${esc(g.operator || '担当者なし')} · ${esc(ago(g.updated_at))}</div></div>` +
+      `<div class="pill ${cls}">${esc(g.mode || '不明')}</div></div>`;
+  }).join('');
+}
+
+function initMap() {
+  if (G.map) return true;
+  if (typeof L === 'undefined') {
+    $('map').innerHTML = '<div class="empty">地図を読み込めません</div>';
+    return false;
+  }
+  G.map = L.map('map', { zoomControl: false, attributionControl: true }).setView(DEFAULT_CENTER, 12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
+  }).addTo(G.map);
+  window.addEventListener('resize', () => G.map.invalidateSize());
+  return true;
+}
+
+function vehiclePin(name, cls, emoji) {
+  return L.divIcon({
+    className: '',
+    iconSize: [160, 72],
+    iconAnchor: [80, 24],
+    html: `<div class="veh-pin ${cls}"><div class="veh-dot">${emoji}</div><div class="veh-label">${esc(name)}</div></div>`,
+  });
+}
+
+function renderMap() {
+  if (!initMap()) return;
+  G.map.invalidateSize();
+
+  const locName = new Map((G.init.locations || []).map(l => [l.id, l.name]));
+  const list = G.gps.filter(v => {
+    const lat = Number(v.lat), lng = Number(v.lng);
+    return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+  });
+
+  const seen = new Set();
+  for (const v of list) {
+    seen.add(v.loc_id);
+    const name = locName.get(v.loc_id) || v.name || v.loc_id;
+    const stale = Date.now() - new Date(v.updated_at).getTime() > STALE_MS;
+    const cls = stale ? 'stale' : v.mode === '回送' ? 'driving' : 'loading';
+    const emoji = ['cart', '台車'].includes(v.type) ? '🛒' : '🚛';
+    const key = `${name}|${cls}|${emoji}`;
+    const popup = `<b>${esc(name)}</b><br>${esc(v.mode || '')} · ${esc(v.operator || '担当者なし')}<br>${esc(ago(v.updated_at))}`;
+    const pos = [Number(v.lat), Number(v.lng)];
+
+    let m = G.markers.get(v.loc_id);
+    if (!m) {
+      m = { marker: L.marker(pos, { icon: vehiclePin(name, cls, emoji) }).bindPopup(popup).addTo(G.map), key };
+      G.markers.set(v.loc_id, m);
+    } else {
+      m.marker.setLatLng(pos);
+      m.marker.setPopupContent(popup);
+      if (m.key !== key) { m.marker.setIcon(vehiclePin(name, cls, emoji)); m.key = key; }
+    }
+  }
+  for (const [id, m] of G.markers) {
+    if (!seen.has(id)) { G.map.removeLayer(m.marker); G.markers.delete(id); }
+  }
+
+  $('mapCount').textContent = list.length + '台';
+  $('mapEmpty').style.display = list.length ? 'none' : 'flex';
+
+  if (!G.fitted) {
+    if (list.length) {
+      G.map.fitBounds(L.latLngBounds(list.map(v => [Number(v.lat), Number(v.lng)])), { padding: [60, 60], maxZoom: 15 });
+      G.fitted = true;
+    } else {
+      G.map.setView(DEFAULT_CENTER, 12);
+    }
+  }
+}
+
+function renderLoc() {
+  const loc = (G.init.locations || []).find(l => l.id === G.locId);
+  const badge = $('badge');
+  badge.textContent = '📍 ' + (loc?.name || G.locId);
+  badge.className = 'hdr-badge'; badge.style.display = '';
+
+  const eq = (G.init.equipment || []).filter(e => e.current_loc === G.locId)
+    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ja'));
+  $('locEqCount').textContent = eq.length + '件';
+  $('locEq').innerHTML = eq.map(e => {
+    const cls = e.inop ? 'pill-danger' : e.status === '在庫' ? 'pill-ok' : 'pill-warn';
+    const txt = e.inop ? '⚠ 故障' : (e.status || '不明');
+    return `<div class="row"><div class="row-main"><div class="row-name">${esc(e.name)}</div>` +
+      `<div class="row-meta">${esc(e.id)}${e.model_no ? ' · ' + esc(e.model_no) : ''}${e.note ? ' · ' + esc(e.note) : ''}</div></div>` +
+      `<div class="pill pill-blue" style="opacity:.7;">${esc(e.category || '機材')}</div>` +
+      `<div class="pill ${cls}">${esc(txt)}</div></div>`;
+  }).join('') || '<div class="empty">機材なし</div>';
+
+  const inop = eq.filter(e => e.inop).length;
+  const inStock = eq.filter(e => !e.inop && e.status === '在庫').length;
+  const sr = (k, v, c) => `<div class="side-row"><span class="side-key">${k}</span><span class="side-val" style="color:${c || 'inherit'}">${v}</span></div>`;
+  $('locStats').innerHTML = sr('在庫中', inStock, 'var(--ok)') + sr('その他', eq.length - inStock - inop, 'var(--warn)') +
+    sr('故障', inop, 'var(--danger)') + sr('合計', eq.length);
+
+  const rows = [];
+  for (const ev of G.signage.events) {
+    for (const cp of ev.cps) if (cp.loc_id === G.locId) rows.push({ ev, cp });
+  }
+  rows.sort((a, b) => (a.cp.date || '').localeCompare(b.cp.date || ''));
+  $('locSchedule').innerHTML = rows.map(({ ev, cp }) =>
+    `<div class="sch-row"><div class="sch-ev">${esc(ev.name)}</div>` +
+    `<div class="sch-name">${dirBadge(cp.direction)}${esc(cp.name)}</div>` +
+    `<div class="sch-date">📅 ${esc(cp.date || '')}${cp.schedule_label ? ' · ' + esc(cp.schedule_label) : ''}` +
+    ` · ${cp.done}/${cp.total}</div></div>`).join('') || '<div class="empty">予定なし</div>';
+}
+
+window.onload = () => {
+  const q = new URLSearchParams(location.search);
+  G.eventId = q.get('event') || '';
+  const view = q.get('view'), loc = q.get('loc');
+  if (loc) start('loc', loc);
+  else if (view === 'hq') start('hq');
+};
+</script>
+</body>
+</html>
