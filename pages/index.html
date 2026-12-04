@@ -419,7 +419,7 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
             <div style="font-size:12px; color:var(--muted);">赤=出発 / 緑=到着 / 青=現在位置（灰=30分以上更新なし）</div>
           </div>
           <div class="card">
-            <div class="card-title">積載中の機材 <span id="vehEqCount"></span></div>
+            <div class="card-title" style="display:flex; justify-content:space-between; align-items:center;"><span>積載中の機材 <span id="vehEqCount"></span></span><button class="crud-add-btn" id="vehUnloadAll" style="display:none;" onclick="openUnloadForm()">全て降ろす</button></div>
             <input type="search" id="vehEqSearch" placeholder="機材名・IDで絞り込み..." oninput="renderVehEq()" style="margin-bottom:8px;">
             <div id="vehEqList"></div>
           </div>
@@ -1252,16 +1252,42 @@ function renderVehDetail() {
 
 function renderVehEq() {
   const d = _vehDetail, el = document.getElementById('vehEqList'), cnt = document.getElementById('vehEqCount');
-  if (!d || d.error) { el.innerHTML = ''; cnt.textContent = ''; return; }
+  if (!d || d.error) { el.innerHTML = ''; cnt.textContent = ''; document.getElementById('vehUnloadAll').style.display = 'none'; return; }
   const q = document.getElementById('vehEqSearch').value.trim().toLowerCase();
   const list = d.equipment.filter(e => !q || (e.name || '').toLowerCase().includes(q) || (e.id || '').toLowerCase().includes(q));
   cnt.textContent = q ? `（${list.length}/${d.equipment.length}件）` : `（${d.equipment.length}件）`;
   el.innerHTML = list.map(e =>
     `<div class="ops-row">
       <div><b>${esc(e.name)}</b><br><small>${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}</small></div>
-      <div style="text-align:right; white-space:nowrap;">${e.inop ? '<span class="ext-pill badge-inop">⚠ 故障</span> ' : ''}<span class="ext-pill ${e.status === '移動中' ? 'warn' : 'ok'}">${esc(e.status || '不明')}</span></div>
+      <div style="text-align:right; white-space:nowrap;">${e.inop ? '<span class="ext-pill badge-inop">⚠ 故障</span> ' : ''}<span class="ext-pill ${e.status === '移動中' ? 'warn' : 'ok'}">${esc(e.status || '不明')}</span> <button class="crud-add-btn" onclick="openUnloadForm('${esc(e.id)}')">降ろす</button></div>
     </div>`
   ).join('') || '<div class="ext-empty">積載中の機材なし</div>';
+  document.getElementById('vehUnloadAll').style.display = d.equipment.length ? '' : 'none';
+}
+
+const VEHICLE_LOC_TYPES = ['vehicle', 'cart', '機材車', '台車'];
+// 降ろし先の拠点を選んで降車（eqId 省略で積載中の全部）
+function openUnloadForm(eqId) {
+  const d = _vehDetail, veh = _vehDetailId;
+  if (!d || d.error || !veh) return;
+  const targets = eqId ? d.equipment.filter(e => e.id === eqId) : d.equipment;
+  if (!targets.length) return;
+  const last = (_vehData || []).find(v => v.id === veh)?.last_arrived_loc || '';
+  const lastOk = G.locations.some(l => l.id === last && !VEHICLE_LOC_TYPES.includes(l.type));
+  openForm(eqId ? `「${targets[0].name}」を降ろす` : `積載中の${targets.length}件を全て降ろす`, [{
+    key: 'to', label: '降ろし先の拠点', type: 'select', required: true, newLoc: true, value: lastOk ? last : '',
+    options: () => locOptions('-- 選択 --', true).filter(o => o.v === '' || o.v === '__new__' || !VEHICLE_LOC_TYPES.includes(G.locations.find(l => l.id === o.v)?.type)),
+  }], async v => {
+    const body = { to_loc: v.to, operator: document.getElementById('checkOperatorSel')?.value || '' };
+    if (eqId) body.equipment_ids = [eqId];
+    const r = await apiFetch(`/api/vehicles/${enc(veh)}/unload`, 'POST', body);
+    if (!r) { showFlash('ng', '降ろせませんでした'); return false; }
+    const moved = new Set(r.unloaded.map(x => x.id));
+    G.equipment.forEach(e => { if (moved.has(e.id)) { e.current_loc = v.to; e.status = '在庫'; } });
+    renderLocations();
+    showFlash('ok', `${r.unloaded.length}件を降ろしました`);
+    await loadVeh();
+  });
 }
 
 async function updateVehMap(d) {
