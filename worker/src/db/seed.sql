@@ -1,15 +1,10 @@
--- ===== 組織 =====
 INSERT OR IGNORE INTO organizations (org_id, name, created_at) VALUES ('tba', 'TBA', '2026-01-01T00:00:00.000Z');
-
--- ===== 拠点 =====
 INSERT OR IGNORE INTO locations (id, org_id, name, type, barcode, note) VALUES
 ('LOC-001','tba','片平部室','permanent','LOC-001','機材庫メイン'),
 ('LOC-002','tba','川内部室','permanent','LOC-002','川内キャンパス'),
 ('LOC-003','tba','外部','venue','LOC-003','部室外持ち出し'),
 ('LOC-004','tba','機材車①','vehicle','LOC-004',''),
 ('LOC-005','tba','機材車②','vehicle','LOC-005','');
-
--- ===== 機材 =====
 INSERT OR IGNORE INTO equipment (id, org_id, barcode, name, category, home_loc, current_loc, note, created_at) VALUES
 ('MXR-001','tba','MXR-001','片平ミキサー','ミキサー','LOC-001','LOC-001','X32-producer','2026-09-30T10:03:49.000Z'),
 ('MXR-002','tba','MXR-002','川内ミキサー','ミキサー','LOC-002','LOC-002','MG20XU','2026-09-30T10:04:32.000Z'),
@@ -54,11 +49,7 @@ INSERT OR IGNORE INTO equipment (id, org_id, barcode, name, category, home_loc, 
 ('XX3-004','tba','XX3-004','CANARE 黒','ケーブル','LOC-001','LOC-001','','2026-10-01T05:10:41.000Z'),
 ('XX5-001','tba','XX5-001','CANARE 赤','ケーブル','LOC-001','LOC-001','','2026-10-01T05:10:43.000Z'),
 ('XX4-001','tba','XX4-001','CANARE 黒','ケーブル','LOC-001','LOC-001','','2026-10-01T05:10:44.000Z');
-
--- ===== 作業者 =====
 INSERT OR IGNORE INTO operators (id, org_id, name) VALUES ('OP-001','tba','テスト作業者1');
-
--- ===== イベント =====
 INSERT OR IGNORE INTO events (id, org_id, name, note, status, created_at) VALUES
 ('EV-000','tba','日常貸出','単発貸出・返却用','進行中','2026-01-01T00:00:00.000Z'),
 ('EV-001','tba','テスト①','','進行中','2026-06-13T00:00:00.000Z'),
