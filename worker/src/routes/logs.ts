@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppType } from '../types';
+import { buildLoanStatements, resolveReturnLoc } from '../lib/simple-loan';
 
 export const logsRouter = new Hono<AppType>();
 
@@ -38,6 +39,30 @@ logsRouter.post('/simple', async (c) => {
   const body = await c.req.json<any>();
   const db = c.env.DB;
 
+  const type = body.type;
+  if (type !== '出' && type !== '納') return c.json({ error: 'invalid type' }, 400);
+  const operator = body.operator || '';
+  const now = new Date().toISOString();
+
+  const eq = body.eq_id
+    ? await db.prepare('SELECT id, name, category, current_loc, status, archived_at FROM equipment WHERE id = ? AND org_id = ?')
+        .bind(body.eq_id, orgId).first<any>()
+    : null;
+  const registered = !!eq && !eq.archived_at;
+
+  let returnLoc = null;
+  if (registered && type === '納') {
+    if (!body.return_loc) return c.json({ error: 'return_loc required' }, 400);
+    returnLoc = await resolveReturnLoc(db, orgId, body.return_loc);
+    if (!returnLoc) return c.json({ error: 'invalid return_loc' }, 400);
+  }
+
+  let loan: Awaited<ReturnType<typeof buildLoanStatements>> | null = null;
+  if (registered) {
+    loan = await buildLoanStatements(db, orgId, eq, type, returnLoc, operator, now);
+    if (loan.already) return c.json({ already: true, loc_id: loan.loc_id, loc_name: loan.loc_name, status: loan.status });
+  }
+
   const rows = await db.prepare(
     `SELECT id FROM simple_log WHERE org_id = ? AND id LIKE 'SL-%'`
   ).bind(orgId).all<{ id: string }>();
@@ -46,13 +71,16 @@ logsRouter.post('/simple', async (c) => {
     return !isNaN(n) && n > m ? n : m;
   }, 0);
   const id = `SL-${String(max + 1).padStart(3, '0')}`;
-  const now = new Date().toISOString();
 
-  await db.prepare(
+  const insertLog = db.prepare(
     'INSERT INTO simple_log (id, org_id, ts, eq_id, eq_name, operator, type, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(id, orgId, now, body.eq_id || '', body.eq_name || '', body.operator || '', body.type || '', body.note || '').run();
+  ).bind(id, orgId, now, body.eq_id || '', registered ? eq.name : (body.eq_name || ''), operator, type, body.note || '');
+  await db.batch([...(loan?.stmts ?? []), insertLog]);
 
-  return c.json({ id });
+  if (!loan) return c.json({ id, unregistered: true, loc_id: '', loc_name: '', status: '' });
+  const res: any = { id, loc_id: loan.loc_id, loc_name: loan.loc_name, status: loan.status };
+  if (loan.moved_from) res.moved_from = loan.moved_from;
+  return c.json(res);
 });
 
 // ===== 検索（期間・機材・アクション・作業者で絞り込み、件数つき）=====
