@@ -47,9 +47,10 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
 .card .nm { font-size: 20px; font-weight: bold; }
 .card .ds { font-size: 13px; color: var(--muted); margin-top: 6px; }
 
-#hqView, #locView, #extView { display: none; flex: 1; min-height: 0; padding: 16px 24px; gap: 16px; }
+#hqView, #locView, #extView, #vehView { display: none; flex: 1; min-height: 0; padding: 16px 24px; gap: 16px; }
 #hqView.show { display: grid; grid-template-columns: 1fr 1.2fr; grid-template-rows: auto minmax(0, 1.6fr) minmax(0, 1fr); }
 #locView.show { display: grid; grid-template-columns: 1fr 340px; }
+#vehView.show { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); }
 .panel { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px;
          display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
 .panel-hdr { padding: 12px 20px; border-bottom: 1px solid var(--border); display: flex;
@@ -105,15 +106,15 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
 .sch-date { font-size: 12px; color: var(--muted); margin-top: 3px; }
 
 .map-body { position: relative; padding: 0; overflow: hidden; }
-#map { position: absolute; inset: 0; background: var(--bg3); }
-#map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.8); }
+#map, #vmap { position: absolute; inset: 0; background: var(--bg3); }
+#map .leaflet-tile-pane, #vmap .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.9) contrast(.9) saturate(.8); }
 .leaflet-container { font-family: inherit; }
-#mapEmpty { position: absolute; inset: 0; z-index: 500; display: none; align-items: center; justify-content: center;
+#mapEmpty, #vmapEmpty { position: absolute; inset: 0; z-index: 500; display: none; align-items: center; justify-content: center;
             pointer-events: none; font-size: 22px; font-weight: bold; color: var(--text);
             text-shadow: 0 2px 8px #000; }
-#mapLegend { position: absolute; left: 12px; bottom: 12px; z-index: 600; background: rgba(13,18,32,.88);
+#mapLegend, #vmapLegend { position: absolute; left: 12px; bottom: 12px; z-index: 600; background: rgba(13,18,32,.88);
              border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.7; }
-#mapLegend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+#mapLegend i, #vmapLegend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 .veh-pin { display: flex; flex-direction: column; align-items: center; width: 160px; margin-left: -80px; }
 .veh-dot { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
            font-size: 24px; background: #0d1220; border: 4px solid var(--blue); box-shadow: 0 2px 10px rgba(0,0,0,.6); }
@@ -125,6 +126,13 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
 .veh-pin.stale .veh-label { color: #9ca3af; }
 
 #extView.show { display: block; overflow-y: auto; }
+#vehTop { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px 28px; flex-wrap: wrap; padding: 14px 22px; }
+.vt-route { font-size: 26px; font-weight: bold; line-height: 1.3; }
+.vt-route .arr { color: var(--muted); margin: 0 12px; }
+.vt-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.vt-sub.stale { color: var(--warn); }
+.vt-meta { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.trip-main { font-size: 15px; font-weight: bold; }
 #extCols { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; align-content: start; }
 .ext-col { min-height: 0; }
 .ext-name { font-size: 20px; font-weight: bold; color: var(--text); }
@@ -142,18 +150,20 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
 @media (max-width: 900px) {
   html, body { height: auto; }
   body { overflow: visible; min-height: 100%; }
-  #hqView.show, #locView.show, #extView.show { flex: none; }
+  #hqView.show, #locView.show, #extView.show, #vehView.show { flex: none; }
   .panel { flex-shrink: 0; }
   .hdr { height: auto; padding: 10px 14px; flex-wrap: wrap; }
   .hdr-meta { flex-wrap: wrap; gap: 10px 16px; }
   .hdr-clock { font-size: 22px; }
-  #hqView.show, #locView.show { display: flex; flex-direction: column; padding: 12px; }
+  #hqView.show, #locView.show, #vehView.show { display: flex; flex-direction: column; padding: 12px; }
+  .vt-meta { margin-left: 0; justify-content: flex-start; }
+  .vt-route { font-size: 20px; }
   #extView.show { padding: 12px; overflow: visible; }
   #extCols { grid-template-columns: 1fr; }
   .panel { max-height: none; } .panel-body { overflow: visible; }
   .stat-grid { grid-template-columns: repeat(2, 1fr); }
   .cp-label { width: 120px; }
-  #mapPanel { height: 360px; flex-shrink: 0; }
+  #mapPanel, #vmapPanel { height: 360px; flex-shrink: 0; }
 }
 </style>
 </head>
@@ -243,13 +253,39 @@ body { font-family: 'Helvetica Neue', sans-serif; background: var(--bg); color: 
   </div>
 </div>
 
+<div id="vehView">
+  <div class="side-box" id="vehTop"></div>
+  <div class="panel" style="grid-column:1; grid-row:2;">
+    <div class="panel-hdr"><span class="p-title">積載中の機材</span><span class="p-count" id="vEqCount">-</span></div>
+    <div class="panel-body" id="vEq"><div class="empty">読み込み中...</div></div>
+  </div>
+  <div class="panel" style="grid-column:1; grid-row:3;">
+    <div class="panel-hdr"><span class="p-title">移動履歴</span></div>
+    <div class="panel-body" id="vTrips"><div class="empty">読み込み中...</div></div>
+  </div>
+  <div class="panel" id="vmapPanel" style="grid-column:2; grid-row:2 / span 2;">
+    <div class="panel-hdr"><span class="p-title">位置と移動の軌跡</span><span class="p-count" id="vmapCount">-</span></div>
+    <div class="panel-body map-body">
+      <div id="vmap"></div>
+      <div id="vmapEmpty">位置情報なし</div>
+      <div id="vmapLegend">
+        <div><i style="background:#ef4444"></i>出発</div>
+        <div><i style="background:#22c55e"></i>到着</div>
+        <div><i style="background:var(--blue)"></i>現在位置</div>
+        <div><i style="background:#6b7280"></i>30分以上更新なし</div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 const REFRESH_MS = 30000;
 const VEHICLE_TYPES = ['vehicle', 'cart', '機材車', '台車'];
 const STALE_MS = 30 * 60 * 1000;
 const DEFAULT_CENTER = [38.26, 140.87];
 const G = { view: '', locId: '', locIds: [], eventId: '', ext: null, detail: null, init: null, signage: null, gps: [], timer: null,
-            map: null, markers: new Map(), fitted: false };
+            map: null, markers: new Map(), fitted: false,
+            veh: null, isVeh: false, vdetail: null, vmap: null, vcur: null, vline: null, vlayer: null, vsig: '', vfitted: false };
 
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const $ = id => document.getElementById(id);
@@ -304,13 +340,18 @@ async function loadAll() {
       G.ext = await apiGet('/api/locations/overview' + (q.toString() ? '?' + q : ''));
     } else {
       const wantsGps = G.view === 'hq';
-      const [init, signage, gps, detail] = await Promise.all([
-        apiGet('/api/init'),
-        apiGet('/api/signage' + (G.eventId ? '?event=' + encodeURIComponent(G.eventId) : '')),
+      const soft = p => p.catch(e => (e instanceof AuthError ? Promise.reject(e) : null));
+      const init = await apiGet('/api/init');
+      G.isVeh = G.view === 'loc' && (init.locations || []).some(l => l.id === G.locId && VEHICLE_TYPES.includes(l.type));
+      const q = encodeURIComponent(G.locId);
+      const [signage, gps, detail, veh] = await Promise.all([
+        G.isVeh ? Promise.resolve(G.signage) : apiGet('/api/signage' + (G.eventId ? '?event=' + encodeURIComponent(G.eventId) : '')),
         wantsGps ? apiGet('/api/vehicles/gps') : Promise.resolve(G.gps),
-        G.view === 'loc' ? apiGet('/api/locations/' + encodeURIComponent(G.locId) + '/detail').catch(e => (e instanceof AuthError ? Promise.reject(e) : null)) : Promise.resolve(null),
+        G.view === 'loc' ? soft(apiGet(G.isVeh ? '/api/vehicles/' + q + '/detail' : '/api/locations/' + q + '/detail')) : Promise.resolve(null),
+        wantsGps ? soft(apiGet('/api/vehicles/overview')) : Promise.resolve(G.veh),
       ]);
-      G.init = init; G.signage = signage; G.gps = gps || []; G.detail = detail;
+      G.init = init; G.signage = signage; G.gps = gps || []; G.veh = veh;
+      if (G.isVeh) G.vdetail = detail; else G.detail = detail;
     }
     $('dot').className = 'dot';
     $('refreshTxt').textContent = hhmm(new Date()) + ' 更新';
@@ -332,7 +373,7 @@ function show(id, on, display) { $(id).style.display = on ? (display || '') : 'n
 
 function showModeSelect() {
   G.view = ''; G.locId = ''; G.locIds = []; clearInterval(G.timer);
-  $('hqView').classList.remove('show'); $('locView').classList.remove('show'); $('extView').classList.remove('show');
+  $('hqView').classList.remove('show'); $('locView').classList.remove('show'); $('extView').classList.remove('show'); $('vehView').classList.remove('show');
   show('locSelect', false); show('modeSelect', true, 'flex');
   show('badge', false); show('btnBack', false);
   setUrl();
@@ -350,11 +391,12 @@ async function showLocSelect() {
 }
 
 function start(view, locId, locIds) {
-  G.view = view; G.locId = locId || ''; G.locIds = locIds || []; G.fitted = false;
+  G.view = view; G.locId = locId || ''; G.locIds = locIds || []; G.fitted = false; G.vfitted = false; G.vsig = ''; G.isVeh = false;
   show('modeSelect', false); show('locSelect', false);
   $('hqView').classList.toggle('show', view === 'hq');
   $('locView').classList.toggle('show', view === 'loc');
   $('extView').classList.toggle('show', view === 'ext');
+  $('vehView').classList.remove('show');
   show('btnBack', true);
   setUrl();
   loadAll();
@@ -370,7 +412,11 @@ document.addEventListener('click', e => {
 
 function render() {
   if (G.view === 'hq') renderHq();
-  else if (G.view === 'loc') renderLoc();
+  else if (G.view === 'loc') {
+    $('vehView').classList.toggle('show', G.isVeh);
+    $('locView').classList.toggle('show', !G.isVeh);
+    G.isVeh ? renderVehDetail() : renderLoc();
+  }
   else if (G.view === 'ext') renderExt();
 }
 
@@ -420,18 +466,24 @@ function renderVehicles() {
   if (!ids.size) { $('hqVehicles').innerHTML = '<div class="empty">車両・台車の登録なし</div>'; return; }
 
   const nameOf = new Map(vehicles.map(v => [v.id, v]));
+  const ov = new Map((G.veh || []).map(v => [v.id, v]));
+  const routeMeta = o => !o ? '' : (o.trip
+    ? `<div class="row-meta" style="color:var(--text);">🚚 ${esc(o.trip.from_name || '出発地不明')} → ${esc(o.trip.to_name || '行き先未設定')} · 出発 ${esc(hhmm(o.trip.departed_at))}</div>`
+    : o.last_arrived_at ? `<div class="row-meta">🅿️ 最終到着 ${esc(o.last_arrived_name || '不明')} · ${esc(hhmm(o.last_arrived_at))}</div>` : '')
+    + (o.loaded.total ? `<div class="row-meta">📦 積載 ${o.loaded.total}件${o.loaded.inop ? ` · <span style="color:var(--danger);">故障 ${o.loaded.inop}</span>` : ''}</div>` : '');
   $('hqVehicles').innerHTML = [...ids].map(id => {
-    const g = live.get(id), l = nameOf.get(id);
+    const g = live.get(id), l = nameOf.get(id), o = ov.get(id);
     const name = g?.name || l?.name || id;
     if (!g) {
       return `<div class="row"><div class="row-ic">${locIcon(l?.type)}</div><div class="row-main">` +
-        `<div class="row-name">${esc(name)}</div><div class="row-meta">GPS未送信</div></div>` +
-        `<div class="pill pill-ok">待機</div></div>`;
+        `<div class="row-name">${esc(name)}</div><div class="row-meta">GPS未送信</div>${routeMeta(o)}</div>` +
+        `<div class="pill ${o?.trip ? 'pill-warn' : 'pill-ok'}">${o?.trip ? '移動中' : '待機'}</div></div>`;
     }
     const cls = g.mode === '回送' ? 'pill-blue' : 'pill-warn';
+    const stale = Date.now() - new Date(g.updated_at).getTime() > STALE_MS;
     return `<div class="row"><div class="row-ic">${locIcon(g.type)}</div><div class="row-main">` +
       `<div class="row-name">${esc(name)}</div>` +
-      `<div class="row-meta">${esc(g.operator || '担当者なし')} · ${esc(ago(g.updated_at))}</div></div>` +
+      `<div class="row-meta"${stale ? ' style="color:var(--warn);"' : ''}>${esc(g.operator || '担当者なし')} · ${esc(ago(g.updated_at))}${stale ? ' ⚠ 更新なし' : ''}</div>${routeMeta(o)}</div>` +
       `<div class="pill ${cls}">${esc(g.mode || '不明')}</div></div>`;
   }).join('');
 }
@@ -503,6 +555,138 @@ function renderMap() {
       G.fitted = true;
     } else {
       G.map.setView(DEFAULT_CENTER, 12);
+    }
+  }
+}
+
+function durText(a, b) {
+  const m = Math.round((new Date(b) - new Date(a)) / 60000);
+  if (!(m >= 0)) return '';
+  return m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${String(m % 60).padStart(2, '0')}分`;
+}
+function mdhm(ts) {
+  const d = new Date(ts);
+  return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${hhmm(ts)}`;
+}
+
+function renderVehDetail() {
+  const d = G.vdetail;
+  const loc = (G.init.locations || []).find(l => l.id === G.locId);
+  const name = d?.location?.name || loc?.name || G.locId;
+  const badge = $('badge');
+  badge.textContent = (['cart', '台車'].includes(loc?.type) ? '🛒 ' : '🚛 ') + name;
+  badge.className = 'hdr-badge'; badge.style.display = '';
+
+  if (!d) {
+    $('vehTop').innerHTML = '<div class="empty" style="padding:8px;">車両情報を取得できませんでした</div>';
+    $('vEq').innerHTML = $('vTrips').innerHTML = '<div class="empty">取得できません</div>';
+    $('vEqCount').textContent = '-';
+    renderVehMap(null);
+    return;
+  }
+
+  const g = d.gps, stale = !!g && Date.now() - new Date(g.updated_at).getTime() > STALE_MS;
+  const eq = d.equipment, inop = eq.filter(e => e.inop).length;
+  const route = d.trip
+    ? `<div class="vt-route">🚚 ${esc(d.trip.from_name || '出発地不明')}<span class="arr">→</span>${esc(d.trip.to_name || '行き先未設定')}</div>` +
+      `<div class="vt-sub">出発 ${esc(hhmm(d.trip.departed_at))}（${esc(ago(d.trip.departed_at).replace('前', '経過'))}）</div>`
+    : `<div class="vt-route">🅿️ ${d.last_arrived_at ? esc(d.last_arrived_name || '不明') : '現在地の記録なし'}</div>` +
+      `<div class="vt-sub">${d.last_arrived_at ? '最終到着 ' + esc(mdhm(d.last_arrived_at)) : '出発・到着の記録がありません'}</div>`;
+  $('vehTop').innerHTML =
+    `<div class="pill ${d.trip ? 'pill-warn' : 'pill-ok'}" style="font-size:16px; padding:8px 16px;">${d.trip ? '移動中' : '停車中'}</div>` +
+    `<div>${route}</div>` +
+    `<div class="vt-meta">` +
+      (g ? `<div class="pill ${g.mode === '回送' ? 'pill-blue' : 'pill-warn'}">モード: ${esc(g.mode || '不明')}</div>` : '') +
+      (g?.operator ? `<div class="pill pill-blue">👤 ${esc(g.operator)}</div>` : '') +
+      `<div class="pill pill-ok">📦 積載 ${eq.length}件</div>` +
+      (inop ? `<div class="pill pill-danger">⚠ 故障 ${inop}</div>` : '') +
+      `<div class="pill ${stale ? 'pill-warn' : 'pill-blue'}">📡 ${g ? esc(ago(g.updated_at)) + '更新' + (stale ? ' ⚠' : '') : '位置情報なし'}</div>` +
+    `</div>`;
+
+  $('vEqCount').textContent = eq.length + '件';
+  $('vEq').innerHTML = eq.map(e => {
+    const cls = e.inop ? 'pill-danger' : e.status === '在庫' ? 'pill-ok' : 'pill-warn';
+    return `<div class="row"><div class="row-main"><div class="row-name">${esc(e.name)}</div>` +
+      `<div class="row-meta">${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}</div></div>` +
+      `<div class="pill ${cls}">${esc(e.inop ? '⚠ 故障' : (e.status || '不明'))}</div></div>`;
+  }).join('') || '<div class="empty">積載中の機材なし</div>';
+
+  $('vTrips').innerHTML = d.trips.map(t => {
+    const to = t.status === 'done' ? (t.arrived_name || t.to_name) : t.to_name;
+    const planned = t.status === 'done' && t.to_name && t.arrived_name && t.to_name !== t.arrived_name ? `（予定: ${esc(t.to_name)}）` : '';
+    const when = t.status === 'done'
+      ? `${t.departed_at ? esc(mdhm(t.departed_at)) + ' → ' : ''}${esc(hhmm(t.arrived_at))}${t.departed_at && t.arrived_at ? '（' + esc(durText(t.departed_at, t.arrived_at)) + '）' : ''}`
+      : `${esc(mdhm(t.departed_at))} 出発`;
+    const pill = t.status === 'open' ? '<div class="pill pill-warn">移動中</div>'
+      : t.status === 'aborted' ? '<div class="pill" style="color:var(--muted); border:1px solid var(--border);">到着未記録</div>'
+      : '<div class="pill pill-ok">到着</div>';
+    return `<div class="row"><div class="row-main"><div class="trip-main">${esc(t.from_name || '—')} → ${esc(to || '—')}${planned}</div>` +
+      `<div class="row-meta">${when}${t.operator ? ' · ' + esc(t.operator) : ''}</div></div>${pill}</div>`;
+  }).join('') || '<div class="empty">移動の記録なし</div>';
+
+  renderVehMap(d);
+}
+
+function initVehMap() {
+  if (G.vmap) return true;
+  if (typeof L === 'undefined') {
+    $('vmap').innerHTML = '<div class="empty">地図を読み込めません</div>';
+    return false;
+  }
+  G.vmap = L.map('vmap', { zoomControl: false, attributionControl: true }).setView(DEFAULT_CENTER, 12);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
+  }).addTo(G.vmap);
+  G.vlayer = L.layerGroup().addTo(G.vmap);
+  G.vline = L.polyline([], { color: '#60a5fa', weight: 4, opacity: .8, dashArray: '8 8' }).addTo(G.vmap);
+  window.addEventListener('resize', () => G.vmap.invalidateSize());
+  return true;
+}
+
+function renderVehMap(d) {
+  const num = v => v !== null && v !== '' && Number.isFinite(Number(v));
+  const g = d?.gps && num(d.gps.lat) && num(d.gps.lng) ? d.gps : null;
+  const pts = (d?.points || []).filter(p => num(p.lat) && num(p.lng));
+  $('vmapEmpty').style.display = g || pts.length ? 'none' : 'flex';
+  $('vmapCount').textContent = g || pts.length ? pts.length + '点' : '-';
+  if (!initVehMap()) return;
+  G.vmap.invalidateSize();
+
+  const sig = G.locId + '|' + pts.map(p => p.event + p.ts).join('|');
+  if (sig !== G.vsig) {
+    G.vsig = sig;
+    G.vlayer.clearLayers();
+    pts.forEach(p => L.circleMarker([Number(p.lat), Number(p.lng)], {
+      radius: 9, weight: 3, color: '#fff', fillColor: p.event === '出発' ? '#ef4444' : '#22c55e', fillOpacity: 1,
+    }).bindPopup(`<b>${esc(p.event)}</b> ${esc(mdhm(p.ts))}${p.operator ? '<br>' + esc(p.operator) : ''}`).addTo(G.vlayer));
+  }
+  const path = pts.map(p => [Number(p.lat), Number(p.lng)]);
+  if (g) path.push([Number(g.lat), Number(g.lng)]);
+  G.vline.setLatLngs(path.length > 1 ? path : []);
+
+  if (g) {
+    const name = d.location.name;
+    const stale = Date.now() - new Date(g.updated_at).getTime() > STALE_MS;
+    const cls = stale ? 'stale' : g.mode === '回送' ? 'driving' : 'loading';
+    const emoji = ['cart', '台車'].includes(d.location.type) ? '🛒' : '🚛';
+    const key = `${name}|${cls}|${emoji}`;
+    const popup = `<b>${esc(name)}</b><br>${esc(g.mode || '')} · ${esc(g.operator || '担当者なし')}<br>${esc(ago(g.updated_at))}`;
+    const pos = [Number(g.lat), Number(g.lng)];
+    if (!G.vcur) {
+      G.vcur = { marker: L.marker(pos, { icon: vehiclePin(name, cls, emoji), zIndexOffset: 1000 }).bindPopup(popup).addTo(G.vmap), key };
+    } else {
+      G.vcur.marker.setLatLng(pos);
+      G.vcur.marker.setPopupContent(popup);
+      if (G.vcur.key !== key) { G.vcur.marker.setIcon(vehiclePin(name, cls, emoji)); G.vcur.key = key; }
+    }
+  } else if (G.vcur) { G.vmap.removeLayer(G.vcur.marker); G.vcur = null; }
+
+  if (!G.vfitted) {
+    if (path.length) {
+      G.vmap.fitBounds(L.latLngBounds(path), { padding: [60, 60], maxZoom: 16, animate: false });
+      G.vfitted = true;
+    } else {
+      G.vmap.setView(DEFAULT_CENTER, 12);
     }
   }
 }

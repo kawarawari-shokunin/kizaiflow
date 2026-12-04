@@ -264,6 +264,13 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
 .ext-pill.warn { background:var(--warn-bg); color:var(--warn); }
 .ext-dtitle { font-size:20px; font-weight:bold; margin-bottom:8px; overflow-wrap:anywhere; }
 .ext-empty { color:var(--muted); padding:16px 0 24px; font-size:13px; }
+.ext-chip.ok { background:var(--ok-bg); color:var(--ok); border-color:var(--ok); }
+.ext-chip.stale { color:var(--muted); }
+.veh-route { font-size:13px; margin:2px 0 6px; overflow-wrap:anywhere; }
+.veh-route .arrow { color:var(--muted); margin:0 4px; }
+.veh-pos { font-size:12px; color:var(--muted); margin-bottom:8px; }
+.veh-pos.stale { color:var(--warn); }
+.veh-map { height:280px; border-radius:8px; background:var(--bg3); }
 .ops-row { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--border); font-size:13px; }
 .ops-row small { color:var(--muted); }
 .ops-cp { display:flex; align-items:center; gap:8px; margin:5px 0; font-size:12px; }
@@ -361,6 +368,16 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
       </div>
       <div class="tab-scroll" id="locationView">
         <div id="locMain">
+          <div id="vehSection" style="display:none;">
+            <div class="ext-sec-hd">
+              <div class="card-title" style="margin:0;">機材車</div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span id="vehUpdated" style="font-size:12px; color:var(--muted);"></span>
+                <button class="crud-add-btn" onclick="loadVeh()">↻ 更新</button>
+              </div>
+            </div>
+            <div id="vehList"></div>
+          </div>
           <div class="ext-sec-hd">
             <div class="card-title" style="margin:0;">外部拠点の状況</div>
             <div style="display:flex; align-items:center; gap:8px;">
@@ -386,6 +403,27 @@ select:focus, input:focus { outline: none; border-color: var(--blue); }
           </div>
           <div class="card"><div class="card-title">予定のチェックポイント</div><div id="extSchedule"></div></div>
           <div class="card"><div class="card-title">最近の動き</div><div id="extMoves"></div></div>
+        </div>
+        <div id="vehDetail" style="display:none;">
+          <div class="ext-sec-hd">
+            <button class="crud-add-btn" onclick="closeVeh()">← 一覧へ</button>
+            <button class="crud-add-btn" onclick="loadVehDetail()">↻ 更新</button>
+          </div>
+          <div id="vehDTitle" class="ext-dtitle"></div>
+          <div id="vehDSummary" class="ext-chips"></div>
+          <div id="vehDRoute"></div>
+          <div class="card">
+            <div class="card-title">位置と移動の軌跡</div>
+            <div id="vehMap" class="veh-map" style="display:none;"></div>
+            <div id="vehMapInfo" class="ext-empty" style="padding:8px 0 0;"></div>
+            <div style="font-size:12px; color:var(--muted);">赤=出発 / 緑=到着 / 青=現在位置（灰=30分以上更新なし）</div>
+          </div>
+          <div class="card">
+            <div class="card-title">積載中の機材 <span id="vehEqCount"></span></div>
+            <input type="search" id="vehEqSearch" placeholder="機材名・IDで絞り込み..." oninput="renderVehEq()" style="margin-bottom:8px;">
+            <div id="vehEqList"></div>
+          </div>
+          <div class="card"><div class="card-title">移動履歴</div><div id="vehTrips"></div></div>
         </div>
       </div>
     </div>
@@ -754,9 +792,11 @@ function showTab(name) {
   if (name === 'location') {
     loadExt();
     if (!_extTimer) _extTimer = setInterval(() => { if (!document.hidden) loadExt(); }, 60000);
-  } else if (_extTimer) {
-    clearInterval(_extTimer);
-    _extTimer = null;
+    loadVeh();
+    if (!_vehTimer) _vehTimer = setInterval(() => { if (!document.hidden) loadVeh(); }, 30000);
+  } else {
+    if (_extTimer) { clearInterval(_extTimer); _extTimer = null; }
+    if (_vehTimer) { clearInterval(_vehTimer); _vehTimer = null; }
   }
   if (name === 'event' && _vmap) setTimeout(() => _vmap.invalidateSize(), 0);
 }
@@ -1077,6 +1117,185 @@ function renderExtEq() {
       <div style="text-align:right; white-space:nowrap;">${e.inop ? '<span class="ext-pill badge-inop">⚠ 故障</span> ' : ''}<span class="ext-pill ${e.status === '移動中' ? 'warn' : 'ok'}">${esc(e.status || '不明')}</span></div>
     </div>`
   ).join('') || '<div class="ext-empty">機材なし</div>';
+}
+
+// ===== 機材車（拠点タブ） =====
+let _vehTimer = null, _vehData = null, _vehDetailId = '', _vehDetail = null;
+let _vehMap = null, _vehLine = null, _vehLayer = null, _vehCur = null, _vehSig = '', _vehFitted = false;
+const VEH_STALE_MS = 30 * 60000;
+
+function hm(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function fmtDT(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${hm(iso)}`;
+}
+function durText(a, b) {
+  const m = Math.round((new Date(b) - new Date(a)) / 60000);
+  if (!(m >= 0)) return '';
+  return m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${String(m % 60).padStart(2, '0')}分`;
+}
+const vehStale = g => !!g && Date.now() - new Date(g.updated_at).getTime() > VEH_STALE_MS;
+const vehIcon = t => (t === 'cart' || t === '台車') ? '🛒' : '🚛';
+
+function vehPosLine(g) {
+  if (!g) return '<div class="veh-pos">📡 位置情報なし</div>';
+  const st = vehStale(g);
+  return `<div class="veh-pos${st ? ' stale' : ''}">📡 ${esc(ago(g.updated_at))}更新${st ? '（⚠ 30分以上更新なし）' : ''}</div>`;
+}
+function vehRoute(v) {
+  if (v.trip) {
+    const t = v.trip;
+    return `<div class="veh-route">🚚 <b>${esc(t.from_name || '出発地不明')}</b><span class="arrow">→</span><b>${esc(t.to_name || '行き先未設定')}</b>`
+      + `<br><small style="color:var(--muted);">出発 ${esc(hm(t.departed_at))}（${esc(ago(t.departed_at).replace('前', '経過'))}）</small></div>`;
+  }
+  return v.last_arrived_at
+    ? `<div class="veh-route">🅿️ 最終到着: <b>${esc(v.last_arrived_name || '不明')}</b> <small style="color:var(--muted);">${esc(fmtDT(v.last_arrived_at))}</small></div>`
+    : '<div class="veh-route" style="color:var(--muted);">🅿️ 到着の記録なし</div>';
+}
+function vehChips(v, loaded, inop) {
+  return (v.trip ? '<span class="ext-chip warn">🚚 移動中</span>' : '<span class="ext-chip ok">🅿️ 停車中</span>')
+    + (v.gps && v.gps.mode ? `<span class="ext-chip">モード: ${esc(v.gps.mode)}</span>` : '')
+    + (v.gps && v.gps.operator ? `<span class="ext-chip">👤 ${esc(v.gps.operator)}</span>` : '')
+    + `<span class="ext-chip">📦 積載 ${loaded}件</span>`
+    + (inop ? `<span class="ext-chip ng">⚠ 故障 ${inop}</span>` : '');
+}
+
+async function loadVeh() {
+  const data = await apiFetch('/api/vehicles/overview');
+  if (Array.isArray(data)) {
+    _vehData = data;
+    document.getElementById('vehUpdated').textContent = '更新: ' + new Date().toLocaleTimeString('ja-JP');
+    renderVeh();
+  }
+  if (_vehDetailId) await loadVehDetail(true);
+}
+
+function renderVeh() {
+  const list = _vehData || [];
+  document.getElementById('vehSection').style.display = list.length ? '' : 'none';
+  document.getElementById('vehList').innerHTML = '<div class="ext-grid">' + list.map(v =>
+    `<div class="ext-card" role="button" tabindex="0" onclick="openVeh('${esc(v.id)}')" onkeydown="if(event.key==='Enter')openVeh('${esc(v.id)}')">
+      <div class="ext-hd"><span class="nm">${vehIcon(v.type)} ${esc(v.name)}</span><span class="chev">›</span></div>
+      <div class="ext-chips">${vehChips(v, v.loaded.total, v.loaded.inop)}</div>
+      ${vehRoute(v)}
+      ${vehPosLine(v.gps)}
+    </div>`
+  ).join('') + '</div>';
+}
+
+function showVehPanel(detail) {
+  document.getElementById('locMain').style.display = detail ? 'none' : '';
+  document.getElementById('vehDetail').style.display = detail ? '' : 'none';
+  document.getElementById('locSearchBar').style.display = detail ? 'none' : '';
+  document.getElementById('locationView').scrollTop = 0;
+}
+async function openVeh(id) {
+  _vehDetailId = id; _vehDetail = null; _vehFitted = false; _vehSig = '';
+  document.getElementById('vehEqSearch').value = '';
+  showVehPanel(true);
+  renderVehDetail();
+  await loadVehDetail();
+}
+function closeVeh() { _vehDetailId = ''; _vehDetail = null; showVehPanel(false); }
+
+async function loadVehDetail(silent) {
+  const id = _vehDetailId;
+  if (!id) return;
+  const d = await apiFetch(`/api/vehicles/${encodeURIComponent(id)}/detail`);
+  if (id !== _vehDetailId) return;
+  if (d) _vehDetail = d; else if (!silent) _vehDetail = { error: true };
+  renderVehDetail();
+}
+
+function renderVehDetail() {
+  const d = _vehDetail, muted = t => `<div class="ext-empty">${t}</div>`;
+  const ov = (_vehData || []).find(v => v.id === _vehDetailId);
+  document.getElementById('vehDTitle').textContent = d && d.location ? vehIcon(d.location.type) + ' ' + d.location.name : (ov ? vehIcon(ov.type) + ' ' + ov.name : '');
+  if (!d || d.error) {
+    document.getElementById('vehDSummary').innerHTML = '';
+    document.getElementById('vehDRoute').innerHTML = '';
+    document.getElementById('vehTrips').innerHTML = muted(d ? '取得に失敗しました。「更新」を押してください' : '読み込み中...');
+    renderVehEq();
+    return;
+  }
+  const inop = d.equipment.filter(e => e.inop).length;
+  document.getElementById('vehDSummary').innerHTML = vehChips(d, d.equipment.length, inop);
+  document.getElementById('vehDRoute').innerHTML = vehRoute(d) + vehPosLine(d.gps);
+  renderVehEq();
+  updateVehMap(d);
+
+  document.getElementById('vehTrips').innerHTML = d.trips.map(t => {
+    const to = t.status === 'done' ? (t.arrived_name || t.to_name) : t.to_name;
+    const planned = t.status === 'done' && t.to_name && t.arrived_name && t.to_name !== t.arrived_name ? `（予定: ${esc(t.to_name)}）` : '';
+    const when = t.status === 'done'
+      ? `${t.departed_at ? esc(fmtDT(t.departed_at)) + ' → ' : ''}${esc(hm(t.arrived_at))}${t.departed_at && t.arrived_at ? '（' + esc(durText(t.departed_at, t.arrived_at)) + '）' : ''}`
+      : `${esc(fmtDT(t.departed_at))} 出発`;
+    const chip = t.status === 'open' ? '<span class="ext-pill warn">移動中</span>'
+      : t.status === 'aborted' ? '<span class="ext-pill" style="background:var(--bg2); color:var(--muted);">到着未記録</span>'
+      : '<span class="ext-pill ok">到着</span>';
+    return `<div class="ops-row">
+      <div><b>${esc(t.from_name || '—')} → ${esc(to || '—')}</b>${planned}<br><small>${when}${t.operator ? ' · ' + esc(t.operator) : ''}</small></div>
+      <div style="text-align:right; white-space:nowrap;">${chip}</div>
+    </div>`;
+  }).join('') || muted('移動の記録なし');
+}
+
+function renderVehEq() {
+  const d = _vehDetail, el = document.getElementById('vehEqList'), cnt = document.getElementById('vehEqCount');
+  if (!d || d.error) { el.innerHTML = ''; cnt.textContent = ''; return; }
+  const q = document.getElementById('vehEqSearch').value.trim().toLowerCase();
+  const list = d.equipment.filter(e => !q || (e.name || '').toLowerCase().includes(q) || (e.id || '').toLowerCase().includes(q));
+  cnt.textContent = q ? `（${list.length}/${d.equipment.length}件）` : `（${d.equipment.length}件）`;
+  el.innerHTML = list.map(e =>
+    `<div class="ops-row">
+      <div><b>${esc(e.name)}</b><br><small>${esc(e.id)}${e.category ? ' · ' + esc(e.category) : ''}</small></div>
+      <div style="text-align:right; white-space:nowrap;">${e.inop ? '<span class="ext-pill badge-inop">⚠ 故障</span> ' : ''}<span class="ext-pill ${e.status === '移動中' ? 'warn' : 'ok'}">${esc(e.status || '不明')}</span></div>
+    </div>`
+  ).join('') || '<div class="ext-empty">積載中の機材なし</div>';
+}
+
+async function updateVehMap(d) {
+  const info = document.getElementById('vehMapInfo'), box = document.getElementById('vehMap');
+  const num = v => Number.isFinite(+v) && v !== null && v !== '';
+  const pts = (d.points || []).filter(p => num(p.lat) && num(p.lng));
+  const g = d.gps && num(d.gps.lat) && num(d.gps.lng) ? d.gps : null;
+  if (!g && !pts.length) { box.style.display = 'none'; info.textContent = '位置情報なし'; return; }
+  box.style.display = ''; info.textContent = '';
+  const id = _vehDetailId;
+  try { await loadLeaflet(); } catch { box.style.display = 'none'; info.textContent = '地図ライブラリを読み込めませんでした'; return; }
+  if (id !== _vehDetailId) return;
+  if (!_vehMap) {
+    _vehMap = L.map('vehMap').setView([38.26, 140.87], 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(_vehMap);
+    _vehLayer = L.layerGroup().addTo(_vehMap);
+    _vehLine = L.polyline([], { color: '#60a5fa', weight: 3, opacity: .75, dashArray: '6 6' }).addTo(_vehMap);
+  }
+  _vehMap.invalidateSize();
+
+  const sig = d.location.id + '|' + pts.map(p => p.event + p.ts).join('|');
+  if (sig !== _vehSig) {
+    _vehSig = sig;
+    _vehLayer.clearLayers();
+    pts.forEach(p => L.circleMarker([+p.lat, +p.lng], { radius: 7, weight: 2, color: '#fff', fillColor: p.event === '出発' ? '#ef4444' : '#22c55e', fillOpacity: 1 })
+      .bindPopup(`<b>${esc(p.event)}</b> ${esc(fmtDT(p.ts))}${p.operator ? '<br>' + esc(p.operator) : ''}`).addTo(_vehLayer));
+  }
+  const path = pts.map(p => [+p.lat, +p.lng]);
+  if (g) path.push([+g.lat, +g.lng]);
+  _vehLine.setLatLngs(path.length > 1 ? path : []);
+
+  if (g) {
+    const popup = `<b>${esc(d.location.name)}</b><br>${esc(g.mode || '')}${g.operator ? ' · ' + esc(g.operator) : ''}<br>${esc(ago(g.updated_at))}`;
+    if (!_vehCur) _vehCur = L.circleMarker([+g.lat, +g.lng], { radius: 11, weight: 3, color: '#fff', fillOpacity: .95 }).addTo(_vehMap).bindPopup(popup);
+    _vehCur.setLatLng([+g.lat, +g.lng]).setStyle({ fillColor: vehStale(g) ? '#6b7280' : '#3b82f6' }).setPopupContent(popup);
+  } else if (_vehCur) { _vehMap.removeLayer(_vehCur); _vehCur = null; }
+
+  if (!_vehFitted) {
+    _vehMap.fitBounds(L.latLngBounds(path), { padding: [30, 30], maxZoom: 16, animate: false });
+    _vehFitted = true;
+  }
 }
 
 // ===== 運用 =====
