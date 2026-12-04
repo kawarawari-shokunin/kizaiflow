@@ -5,7 +5,7 @@ compatibility_flags = ["nodejs_compat"]
 
 [[rules]]
 type = "Text"
-globs = ["**/*.html"]
+globs = ["**/*.html", "**/driver-sw.js", "**/*.webmanifest"]
 fallthrough = true
 
 [[d1_databases]]

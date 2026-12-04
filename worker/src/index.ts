@@ -123,12 +123,21 @@ import mobileHtml  from '../../pages/mobile.html';
 import scanHtml    from '../../pages/scan.html';
 import driverHtml  from '../../pages/driver.html';
 import signageHtml from '../../pages/signage.html';
+import driverSw       from '../../pages/driver-sw.js';
+import driverManifest from '../../pages/driver.webmanifest';
 
 app.get('/',        (c) => c.html(indexHtml as string));
 app.get('/mobile',  (c) => c.html(mobileHtml as string));
 app.get('/scan',    (c) => c.html(scanHtml as string));
 app.get('/driver',  (c) => c.html(driverHtml as string));
 app.get('/signage', (c) => c.html(signageHtml as string));
+app.get('/driver-sw.js', (c) => c.body(driverSw, 200, {
+  'Content-Type': 'application/javascript; charset=utf-8',
+  'Cache-Control': 'no-cache',
+}));
+app.get('/driver.webmanifest', (c) => c.body(driverManifest, 200, {
+  'Content-Type': 'application/manifest+json; charset=utf-8',
+}));
 
 // ===== Cron: アーカイブ・削除処理 =====
 export default {

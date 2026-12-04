@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KizaiFlow Driver">
-<link rel="manifest" href="/driver-manifest.json">
+<link rel="manifest" href="/driver.webmanifest">
 <title>KizaiFlow 輸送担当</title>
 <style>
 html { font-size: clamp(15px, 4.5vw, 22px); }
@@ -200,7 +200,7 @@ const G = {
 window.onload = async function() {
   // PWA Service Worker登録
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/driver-sw.js').catch(() => {});
+    navigator.serviceWorker.register('/driver-sw.js', { scope: '/driver' }).catch(() => {});
   }
 
   const data = await apiFetch('/api/init');
