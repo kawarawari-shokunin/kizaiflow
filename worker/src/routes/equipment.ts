@@ -11,20 +11,13 @@ const CATEGORY_PREFIX: Record<string, string> = {
   'スタンド': 'STD', 'コンテナ': 'CON', '機材': 'EQP',
 };
 
-async function genEqId(db: D1Database, orgId: string, category: string, connA?: string, connB?: string, length?: string): Promise<string> {
-  if (category === 'ケーブル' && connA && connB && length) {
-    const prefix = connA + connB + length;
-    const rows = await db.prepare(
-      `SELECT id FROM equipment WHERE org_id = ? AND id GLOB ?`
-    ).bind(orgId, prefix + '-*').all<{ id: string }>();
-    const max = rows.results.reduce((m, r) => {
-      const n = parseInt(r.id.split('-')[1], 10);
-      return !isNaN(n) && n > m ? n : m;
-    }, 0);
-    return `${prefix}-${String(max + 1).padStart(3, '0')}`;
-  }
+function eqPrefix(category?: string, connA?: string, connB?: string, length?: string): string {
+  if (category === 'ケーブル' && connA && connB && length) return connA + connB + length;
+  return CATEGORY_PREFIX[category || ''] || 'EQP';
+}
 
-  const prefix = CATEGORY_PREFIX[category] || 'EQP';
+async function genEqId(db: D1Database, orgId: string, category: string, connA?: string, connB?: string, length?: string): Promise<string> {
+  const prefix = eqPrefix(category, connA, connB, length);
   const rows = await db.prepare(
     `SELECT id FROM equipment WHERE org_id = ? AND id GLOB ?`
   ).bind(orgId, prefix + '-*').all<{ id: string }>();
@@ -93,6 +86,121 @@ equipmentRouter.post('/', async (c) => {
   ).bind(orgId, now, id, body.name, '登録', homeLoc, body.operator || '').run();
 
   return c.json({ id });
+});
+
+// CSV取り込み（1リクエスト最大500行。クライアントが分割して送る）
+const MAX_IMPORT_ROWS = 500;
+const ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
+const str0 = (v: any) => String(v ?? '').trim();
+const isTrue = (v: any) => v === true || v === 1 || ['1', 'true', 'yes', 'はい', '○'].includes(String(v ?? '').trim().toLowerCase());
+
+equipmentRouter.post('/import', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const body = await c.req.json<any>().catch(() => null);
+  const rows: any[] = body?.rows;
+  if (!Array.isArray(rows) || rows.length === 0) return c.json({ error: 'rows required' }, 400);
+  if (rows.length > MAX_IMPORT_ROWS) return c.json({ error: `too many rows (max ${MAX_IMPORT_ROWS})` }, 400);
+  const keepIds = body.keep_ids !== false;
+  const update = body.on_duplicate === 'update';
+  const db = c.env.DB;
+
+  const [idRes, locRes] = await db.batch([
+    db.prepare('SELECT id FROM equipment WHERE org_id = ?').bind(orgId),
+    db.prepare('SELECT id FROM locations WHERE org_id = ?').bind(orgId),
+  ]);
+  const existing = new Set((idRes.results as any[]).map(r => r.id as string));
+  const locs = new Set((locRes.results as any[]).map(r => r.id as string));
+  const fileIds = new Set(rows.map(r => String(r?.id ?? '').trim()).filter(Boolean));
+
+  const used = new Set(existing);
+  const seqMax = new Map<string, number>();
+  const nextId = (prefix: string): string => {
+    if (!seqMax.has(prefix)) {
+      let max = 0;
+      for (const id of used) {
+        if (!id.startsWith(prefix + '-')) continue;
+        const n = parseInt(id.slice(prefix.length + 1), 10);
+        if (!isNaN(n) && n > max) max = n;
+      }
+      seqMax.set(prefix, max);
+    }
+    const n = seqMax.get(prefix)! + 1;
+    seqMax.set(prefix, n);
+    const id = `${prefix}-${String(n).padStart(3, '0')}`;
+    used.add(id);
+    return id;
+  };
+
+  const errors: { row: number; message: string }[] = [];
+  const warnings: { row: number; message: string }[] = [];
+  const stmts: D1PreparedStatement[] = [];
+  const seen = new Set<string>();
+  let created = 0, updated = 0, skipped = 0;
+  const now = new Date().toISOString();
+
+  rows.forEach((r, i) => {
+    const row = Number.isFinite(r?._row) ? Number(r._row) : i + 1;
+    const fail = (message: string) => { errors.push({ row, message }); };
+    const str = (v: any) => String(v ?? '').trim();
+
+    const name = str(r?.name);
+    if (!name) return fail('機材名がありません');
+    let id = keepIds ? str(r.id) : '';
+    if (id && !ID_RE.test(id)) return fail(`IDが不正です: ${id}`);
+    const home = str(r.home_loc), cur = str(r.current_loc);
+    if (home && !locs.has(home)) return fail(`存在しない拠点ID（定置場所）: ${home}`);
+    if (cur && !locs.has(cur)) return fail(`存在しない拠点ID（現在地）: ${cur}`);
+
+    let isUpdate = false;
+    if (id) {
+      if (seen.has(id)) return fail(`ファイル内でIDが重複しています: ${id}`);
+      seen.add(id);
+      if (existing.has(id)) {
+        if (!update) { skipped++; return; }
+        isUpdate = true;
+      } else {
+        used.add(id);
+      }
+    } else {
+      id = nextId(eqPrefix(str(r.category)));
+    }
+
+    let parent = str(r.parent_id);
+    if (parent && !existing.has(parent) && !fileIds.has(parent)) {
+      warnings.push({ row, message: `親コンテナID ${parent} が見つからないため空にしました` });
+      parent = '';
+    }
+    const t = Date.parse(str(r.created_at));
+    const createdAt = Number.isNaN(t) ? null : new Date(t).toISOString();
+    const status = str(r.status) === '移動中' ? '移動中' : '在庫';
+    const vals = [
+      str(r.barcode) || id, name, str(r.category), str(r.tags), str(r.model_no),
+      home, cur, status, str(r.note), isTrue(r.inop) ? 1 : 0, parent,
+    ];
+
+    if (isUpdate) {
+      stmts.push(db.prepare(`
+        UPDATE equipment SET barcode = ?, name = ?, category = ?, tags = ?, model_no = ?, home_loc = ?, current_loc = ?,
+          status = ?, note = ?, inop = ?, parent_id = ?, created_at = COALESCE(?, created_at), archived_at = NULL
+        WHERE id = ? AND org_id = ?
+      `).bind(...vals, createdAt, id, orgId));
+      updated++;
+    } else {
+      stmts.push(db.prepare(`
+        INSERT INTO equipment (id, org_id, barcode, name, category, tags, model_no, home_loc, current_loc, status, note, inop, parent_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(id, orgId, ...vals, createdAt || now));
+      created++;
+    }
+  });
+
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  if (created + updated > 0) {
+    await db.prepare(
+      'INSERT INTO movement_log (org_id, ts, eq_id, eq_name, action, loc, operator, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(orgId, now, '', 'CSV取り込み', '取込', '', str0(body.operator), `機材 作成${created}/更新${updated}/スキップ${skipped}`).run();
+  }
+  return c.json({ created, updated, skipped, errors, warnings });
 });
 
 // 更新

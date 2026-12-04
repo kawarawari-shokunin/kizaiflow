@@ -183,6 +183,86 @@ locationsRouter.get('/:id/detail', async (c) => {
   return c.json({ location, equipment: eq.results, schedule, movements: mov.results });
 });
 
+// CSV取り込み（1リクエスト最大500行）
+const LOC_TYPE_SET = new Set(['permanent', 'venue', 'vehicle', 'cart', 'storage']);
+const LOC_TYPE_JP: Record<string, string> = {
+  '部室': 'permanent', '倉庫': 'permanent', '部室・倉庫': 'permanent',
+  '臨時': 'venue', '会場': 'venue', '外部': 'venue', 'ホテル': 'venue',
+  '機材車': 'vehicle', '車両': 'vehicle', '台車': 'cart', '収納': 'storage', '棚': 'storage',
+};
+
+locationsRouter.post('/import', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const body = await c.req.json<any>().catch(() => null);
+  const rows: any[] = body?.rows;
+  if (!Array.isArray(rows) || rows.length === 0) return c.json({ error: 'rows required' }, 400);
+  if (rows.length > 500) return c.json({ error: 'too many rows (max 500)' }, 400);
+  const update = body.on_duplicate === 'update';
+  const db = c.env.DB;
+
+  const idRes = await db.prepare('SELECT id FROM locations WHERE org_id = ?').bind(orgId).all<{ id: string }>();
+  const existing = new Set(idRes.results.map(r => r.id));
+  const used = new Set(existing);
+  let seq = 0;
+  for (const id of [...used, ...rows.map(r => String(r?.id ?? '').trim())]) {
+    const m = /^LOC-(\d+)$/.exec(id);
+    if (m && Number(m[1]) > seq) seq = Number(m[1]);
+  }
+
+  const errors: { row: number; message: string }[] = [];
+  const warnings: { row: number; message: string }[] = [];
+  const stmts: D1PreparedStatement[] = [];
+  const seen = new Set<string>();
+  let created = 0, updated = 0, skipped = 0;
+  const str = (v: any) => String(v ?? '').trim();
+
+  rows.forEach((r, i) => {
+    const row = Number.isFinite(r?._row) ? Number(r._row) : i + 1;
+    const name = str(r?.name);
+    if (!name) { errors.push({ row, message: '拠点名がありません' }); return; }
+    let id = str(r.id);
+    if (id && !/^[A-Za-z0-9._-]{1,64}$/.test(id)) { errors.push({ row, message: `IDが不正です: ${id}` }); return; }
+
+    const rawType = str(r.type);
+    let type = LOC_TYPE_SET.has(rawType) ? rawType : LOC_TYPE_JP[rawType];
+    if (!type) { warnings.push({ row, message: `種別「${rawType}」は不明なため部室・倉庫にしました` }); type = 'permanent'; }
+
+    let isUpdate = false;
+    if (id) {
+      if (seen.has(id)) { errors.push({ row, message: `ファイル内でIDが重複しています: ${id}` }); return; }
+      seen.add(id);
+      if (existing.has(id)) {
+        if (!update) { skipped++; return; }
+        isUpdate = true;
+      } else {
+        used.add(id);
+      }
+    } else {
+      do { seq++; id = `LOC-${String(seq).padStart(3, '0')}`; } while (used.has(id));
+      used.add(id);
+    }
+
+    const barcode = str(r.barcode) || id;
+    if (isUpdate) {
+      stmts.push(db.prepare('UPDATE locations SET name = ?, type = ?, barcode = ?, note = ?, archived_at = NULL WHERE id = ? AND org_id = ?')
+        .bind(name, type, barcode, str(r.note), id, orgId));
+      updated++;
+    } else {
+      stmts.push(db.prepare('INSERT INTO locations (id, org_id, name, type, barcode, note) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(id, orgId, name, type, barcode, str(r.note)));
+      created++;
+    }
+  });
+
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  if (created + updated > 0) {
+    await db.prepare(
+      'INSERT INTO movement_log (org_id, ts, eq_id, eq_name, action, loc, operator, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(orgId, new Date().toISOString(), '', 'CSV取り込み', '取込', '', str(body.operator), `拠点 作成${created}/更新${updated}/スキップ${skipped}`).run();
+  }
+  return c.json({ created, updated, skipped, errors, warnings });
+});
+
 locationsRouter.post('/', async (c) => {
   const orgId = c.get('orgId') as string;
   const body = await c.req.json<any>();
