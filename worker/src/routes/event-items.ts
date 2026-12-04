@@ -4,6 +4,14 @@ import { loadCp, buildMoveStatements } from '../lib/cp-effects';
 
 export const eventItemsRouter = new Hono<AppType>();
 
+// CP名の自動命名: `M/D 時間帯 拠点名 出発|到着`（pages/index.html の cpAutoName と同じルール）
+export function cpAutoName(p: { date?: string; tod?: string; locName?: string; direction?: string }): string {
+  const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(p.date || '');
+  const tod = ['朝', '昼', '夕', '夜'].includes(p.tod || '') ? p.tod : '';
+  const dir = p.direction === '発' ? '出発' : p.direction === '着' ? '到着' : '';
+  return [m ? `${+m[2]}/${+m[3]}` : '', tod, p.locName || '', dir].filter(Boolean).join(' ');
+}
+
 // イベントの持ち出しリスト取得
 eventItemsRouter.get('/:eventId/items', async (c) => {
   const orgId = c.get('orgId') as string;
@@ -167,7 +175,7 @@ eventItemsRouter.post('/:eventId/checkpoints', async (c) => {
 eventItemsRouter.post('/:eventId/schedules/from-template', async (c) => {
   const orgId = c.get('orgId') as string;
   const eventId = c.req.param('eventId');
-  const { template_id, date, loc_a_id, loc_b_id, label, locs } = await c.req.json<any>();
+  const { template_id, date, loc_a_id, loc_b_id, label, locs, name_mode, tods } = await c.req.json<any>();
   const db = c.env.DB;
 
   const tmpl = await db.prepare(
@@ -189,16 +197,26 @@ eventItemsRouter.post('/:eventId/schedules/from-template', async (c) => {
     VALUES (?, ?, ?, ?, ?, ?)
   `).bind(schedId, orgId, eventId, date, label || date, orderNum).run();
 
+  // CP名を自動命名する場合のみ拠点名を一括取得
+  const locNames = new Map<string, string>();
+  if (name_mode === 'auto') {
+    const locRows = await db.prepare('SELECT id, name FROM locations WHERE org_id = ?').bind(orgId).all<{ id: string; name: string }>();
+    locRows.results.forEach(l => locNames.set(l.id, l.name));
+  }
+
   // チェックポイント生成
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
     const roleLocs: Record<string, string> = { ...(loc_a_id ? { A: loc_a_id } : {}), ...(loc_b_id ? { B: loc_b_id } : {}), ...(locs || {}) };
     const locId = (typeof roleLocs[step.loc_role] === 'string' ? roleLocs[step.loc_role] : '') || '';
+    const name = name_mode === 'auto'
+      ? (cpAutoName({ date, tod: Array.isArray(tods) ? tods[i] : '', locName: locNames.get(locId), direction: step.direction }) || step.name)
+      : step.name;
     const cpId = `CP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}-${i}`;
     await db.prepare(`
       INSERT INTO event_checkpoints (id, org_id, event_id, schedule_id, name, loc_id, direction, order_num)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).bind(cpId, orgId, eventId, schedId, step.name, locId, step.direction, i).run();
+    `).bind(cpId, orgId, eventId, schedId, name, locId, step.direction, i).run();
   }
 
   return c.json({ ok: true, schedule_id: schedId });

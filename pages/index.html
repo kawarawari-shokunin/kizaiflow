@@ -1563,6 +1563,13 @@ function renderSelectOptions(f) {
 function renderFormFields() {
   document.getElementById('fmBody').innerHTML = _fm.fields.map((f, i) => {
     const id = 'fm_' + i, label = esc(f.label) + (f.required ? ' *' : '');
+    if (f.type === 'radio') {
+      return `<div class="crud-field"><label>${label}</label><div id="${id}">${f.options.map(o =>
+        `<label style="display:flex; align-items:center; gap:8px; text-transform:none; font-size:13px; padding:4px 0;"><input type="radio" name="${id}" value="${esc(o.v)}" style="width:auto;"${o.v === f.value ? ' checked' : ''}>${esc(o.t)}</label>`).join('')}</div></div>`;
+    }
+    if (f.type === 'link') {
+      return `<div class="crud-field"><button type="button" id="${id}" style="background:none; border:none; color:var(--blue); text-align:left; padding:2px 0; cursor:pointer; font-size:13px;">${esc(f.label)}</button></div>`;
+    }
     if (f.type === 'select') {
       return `<div class="crud-field"><label>${label}</label><select id="${id}">${renderSelectOptions(f)}</select></div>`;
     }
@@ -1577,8 +1584,11 @@ function renderFormFields() {
     return `<div class="crud-field"><label>${label}</label><input type="${f.type || 'text'}" id="${id}" value="${esc(f.value)}"${f.type === 'password' ? ' autocomplete="off"' : ''}></div>`;
   }).join('');
   _fm.fields.forEach((f, i) => {
-    if (f.type !== 'select' || !(f.onChange || f.newLoc)) return;
     const el = document.getElementById('fm_' + i);
+    if (f.type === 'link') { el.addEventListener('click', () => f.onClick && f.onClick(readFormValues())); return; }
+    if (f.onInput) el.addEventListener('input', () => f.onInput(readFormValues()));
+    if (f.type !== 'select') { if (f.onChange) el.addEventListener('change', () => f.onChange(readFormValues())); return; }
+    if (!(f.onChange || f.newLoc)) return;
     el.dataset.prev = el.value;
     el.addEventListener('change', () => {
       if (f.newLoc && el.value === '__new__') {
@@ -1588,6 +1598,7 @@ function renderFormFields() {
           vals[f.key] = newId;
           _fm.fields.forEach(x => { if (x.key in vals) x.value = vals[x.key]; });
           renderFormFields();
+          if (f.onChange) f.onChange(readFormValues());
         });
         return;
       }
@@ -1599,10 +1610,20 @@ function renderFormFields() {
 function readFormValues() {
   const vals = {};
   _fm.fields.forEach((f, i) => {
+    if (f.type === 'link') return;
     const el = document.getElementById('fm_' + i);
-    vals[f.key] = f.type === 'checkbox' ? el.checked : (f.type === 'password' ? el.value : el.value.trim());
+    vals[f.key] = f.type === 'checkbox' ? el.checked
+      : f.type === 'radio' ? (el.querySelector('input:checked')?.value || '')
+      : (f.type === 'password' ? el.value : el.value.trim());
   });
   return vals;
+}
+function setFormValue(key, value) {
+  const i = _fm.fields.findIndex(f => f.key === key);
+  if (i < 0) return;
+  _fm.fields[i].value = value;
+  const el = document.getElementById('fm_' + i);
+  if (el) el.value = value;
 }
 function closeForm() { document.getElementById('fmModal').classList.remove('show'); _fm = null; }
 async function submitForm() {
@@ -1755,6 +1776,24 @@ function renderEventDetail() {
     </div>`;
 }
 
+// CP名の自動命名: `M/D 時間帯 拠点名 出発|到着`（worker/src/routes/event-items.ts の cpAutoName と同じルール）
+function cpAutoName({ date, tod, locName, direction }) {
+  const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(date || '');
+  const dir = direction === '発' ? '出発' : direction === '着' ? '到着' : '';
+  return [m ? `${+m[2]}/${+m[3]}` : '', tod, locName, dir].filter(Boolean).join(' ');
+}
+// 日付に時刻があれば時間帯を推定（5-10朝 / 10-15昼 / 15-18夕 / その他夜）、無ければ指定なし
+function inferTod(date) {
+  const m = /[ T](\d{1,2}):\d{2}/.exec(date || '');
+  if (!m) return '';
+  const h = +m[1];
+  return h >= 5 && h < 10 ? '朝' : h >= 10 && h < 15 ? '昼' : h >= 15 && h < 18 ? '夕' : '夜';
+}
+const TOD_OPTIONS = [{ v: '', t: '指定なし' }, ...['朝', '昼', '夕', '夜'].map(x => ({ v: x, t: x }))];
+function tplSteps(t) {
+  try { return typeof t.steps === 'string' ? JSON.parse(t.steps) : (t.steps || []); } catch { return []; }
+}
+
 // 日程・CP
 function openScheduleForm() {
   openForm('日程を追加', [
@@ -1782,38 +1821,65 @@ function tplRoles(t) {
 }
 function openTemplateScheduleForm() {
   if (!G.cpTemplates.length) { showFlash('warn', 'CPテンプレートがありません'); return; }
+  const touched = {};
   const build = (v = {}) => {
     const tid = v.template_id || G.cpTemplates[0].id;
-    const roles = tplRoles(G.cpTemplates.find(t => t.id === tid) || {});
+    const tpl = G.cpTemplates.find(t => t.id === tid) || {};
+    const roles = tplRoles(tpl), steps = tplSteps(tpl);
+    const mode = v.name_mode || 'auto';
+    const todFields = mode === 'auto' ? steps.map((st, i) => ({
+      key: 'tod_' + i, type: 'select', options: TOD_OPTIONS,
+      label: `${i + 1}. ${st.name}（${st.direction || '-'}${st.loc_role ? '・拠点' + st.loc_role : ''}）の時間帯`,
+      value: v['tod_' + i] !== undefined ? v['tod_' + i] : inferTod(v.date),
+      onChange: () => { touched[i] = true; },
+    })) : [];
     return [
       { key: 'template_id', label: 'テンプレート', type: 'select', value: tid, options: opts(G.cpTemplates, 'id', 'name'),
         onChange: vals => { _fm.fields = build(vals); renderFormFields(); } },
-      { key: 'date', label: '日付', type: 'date', required: true, value: v.date || '' },
+      { key: 'date', label: '日付', type: 'date', required: true, value: v.date || '',
+        onChange: vals => steps.forEach((_, i) => { if (!touched[i]) setFormValue('tod_' + i, inferTod(vals.date)); }) },
       { key: 'label', label: 'ラベル', value: v.label || '' },
       ...roles.map(r => ({
         key: 'role_' + r.role, label: `拠点${r.role}（${r.names}）`, type: 'select', newLoc: true,
         value: v['role_' + r.role] || '', options: () => locOptions('(なし)', true),
       })),
+      { key: 'name_mode', label: 'CP名', type: 'radio', value: mode,
+        options: [{ v: 'auto', t: '自動命名（日付・時間帯・拠点・出発/到着）' }, { v: 'template', t: 'テンプレートの名前を使う' }],
+        onChange: vals => { _fm.fields = build(vals); renderFormFields(); } },
+      ...todFields,
     ];
   };
   openForm('テンプレートから日程追加', build(), async v => {
     const locs = {};
     Object.keys(v).forEach(k => { if (k.startsWith('role_') && v[k]) locs[k.slice(5)] = v[k]; });
-    const body = { template_id: v.template_id, date: v.date, label: v.label, locs };
+    const steps = tplSteps(G.cpTemplates.find(t => t.id === v.template_id) || {});
+    const body = { template_id: v.template_id, date: v.date, label: v.label, locs,
+      name_mode: v.name_mode, tods: steps.map((_, i) => v['tod_' + i] || '') };
     if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/schedules/from-template`, 'POST', body)) { showFlash('ng', '追加に失敗しました'); return false; }
     await evChanged(); showFlash('ok', '日程を追加しました');
   });
 }
 function openCpForm() {
   if (!G.evD.schedules.length) { showFlash('warn', '先に日程を追加してください'); return; }
+  const sched = id => G.evD.schedules.find(s => s.id === id);
+  const locName = id => G.locations.find(l => l.id === id)?.name || '';
+  let dirty = false;
+  const autoName = v => cpAutoName({ date: sched(v.schedule_id)?.date, tod: v.tod, locName: locName(v.loc_id), direction: v.direction });
+  const refresh = v => { if (!dirty) setFormValue('name', autoName(v)); };
+  const first = G.evD.schedules[0];
+  const init = { schedule_id: first.id, tod: inferTod(first.date), loc_id: '', direction: '発' };
   openForm('チェックポイントを追加', [
-    { key: 'schedule_id', label: '日程', type: 'select', value: G.evD.schedules[0].id, options: opts(G.evD.schedules, 'id', s => s.date + (s.label && s.label !== s.date ? ' ' + s.label : '')) },
-    { key: 'name', label: '名前', required: true, value: '' },
-    { key: 'loc_id', label: '拠点', type: 'select', newLoc: true, value: '', options: () => locOptions('(なし)', true) },
-    { key: 'direction', label: '方向', type: 'select', value: '発', options: [{ v: '発', t: '発' }, { v: '着', t: '着' }] },
+    { key: 'schedule_id', label: '日程', type: 'select', value: init.schedule_id, options: opts(G.evD.schedules, 'id', s => s.date + (s.label && s.label !== s.date ? ' ' + s.label : '')),
+      onChange: v => { const tod = inferTod(sched(v.schedule_id)?.date); setFormValue('tod', tod); refresh({ ...v, tod }); } },
+    { key: 'loc_id', label: '拠点', type: 'select', newLoc: true, value: init.loc_id, options: () => locOptions('(なし)', true), onChange: refresh },
+    { key: 'direction', label: '方向', type: 'select', value: init.direction, options: [{ v: '発', t: '発' }, { v: '着', t: '着' }], onChange: refresh },
+    { key: 'tod', label: '時間帯', type: 'select', value: init.tod, options: TOD_OPTIONS, onChange: refresh },
+    { key: 'name', label: '名前', required: true, value: autoName(init), onInput: () => { dirty = true; } },
+    { type: 'link', label: '↺ 自動名に戻す', onClick: v => { dirty = false; refresh(v); } },
   ], async v => {
-    v.order_num = G.evD.checkpoints.filter(c => c.schedule_id === v.schedule_id).length;
-    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/checkpoints`, 'POST', v)) { showFlash('ng', '追加に失敗しました'); return false; }
+    const { tod, ...body } = v;
+    body.order_num = G.evD.checkpoints.filter(c => c.schedule_id === body.schedule_id).length;
+    if (!await apiFetch(`/api/events/${enc(G.evDetailId)}/checkpoints`, 'POST', body)) { showFlash('ng', '追加に失敗しました'); return false; }
     await evChanged(); showFlash('ok', 'CPを追加しました');
   });
 }
