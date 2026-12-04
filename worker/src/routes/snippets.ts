@@ -12,6 +12,38 @@ snippetsRouter.get('/', async (c) => {
   return c.json(rows.results);
 });
 
+// ※ /cp-templates は /:id より前に定義すること（/:id に捕捉されるため）
+// チェックポイントテンプレート一覧
+snippetsRouter.get('/cp-templates', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const rows = await c.env.DB.prepare(
+    'SELECT * FROM checkpoint_templates WHERE org_id = ? ORDER BY name'
+  ).bind(orgId).all();
+  return c.json(rows.results);
+});
+
+// チェックポイントテンプレート作成
+snippetsRouter.post('/cp-templates', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const body = await c.req.json<{ name: string; steps: any[] }>();
+  const db = c.env.DB;
+
+  const rows = await db.prepare(
+    `SELECT id FROM checkpoint_templates WHERE org_id = ? AND id LIKE 'CPT-%'`
+  ).bind(orgId).all<{ id: string }>();
+  const max = rows.results.reduce((m, r) => {
+    const n = parseInt(r.id.split('-')[1], 10);
+    return !isNaN(n) && n > m ? n : m;
+  }, 0);
+  const id = `CPT-${String(max + 1).padStart(3, '0')}`;
+
+  await db.prepare(
+    'INSERT INTO checkpoint_templates (id, org_id, name, steps) VALUES (?, ?, ?, ?)'
+  ).bind(id, orgId, body.name, JSON.stringify(body.steps)).run();
+
+  return c.json({ id });
+});
+
 // スニペット詳細（明細含む）
 snippetsRouter.get('/:id', async (c) => {
   const orgId = c.get('orgId') as string;
@@ -93,35 +125,4 @@ snippetsRouter.delete('/:id', async (c) => {
   await db.prepare('DELETE FROM item_snippet_lines WHERE snippet_id = ? AND org_id = ?').bind(id, orgId).run();
 
   return c.json({ ok: true });
-});
-
-// チェックポイントテンプレート一覧
-snippetsRouter.get('/cp-templates', async (c) => {
-  const orgId = c.get('orgId') as string;
-  const rows = await c.env.DB.prepare(
-    'SELECT * FROM checkpoint_templates WHERE org_id = ? ORDER BY name'
-  ).bind(orgId).all();
-  return c.json(rows.results);
-});
-
-// チェックポイントテンプレート作成
-snippetsRouter.post('/cp-templates', async (c) => {
-  const orgId = c.get('orgId') as string;
-  const body = await c.req.json<{ name: string; steps: any[] }>();
-  const db = c.env.DB;
-
-  const rows = await db.prepare(
-    `SELECT id FROM checkpoint_templates WHERE org_id = ? AND id LIKE 'CPT-%'`
-  ).bind(orgId).all<{ id: string }>();
-  const max = rows.results.reduce((m, r) => {
-    const n = parseInt(r.id.split('-')[1], 10);
-    return !isNaN(n) && n > m ? n : m;
-  }, 0);
-  const id = `CPT-${String(max + 1).padStart(3, '0')}`;
-
-  await db.prepare(
-    'INSERT INTO checkpoint_templates (id, org_id, name, steps) VALUES (?, ?, ?, ?)'
-  ).bind(id, orgId, body.name, JSON.stringify(body.steps)).run();
-
-  return c.json({ id });
 });

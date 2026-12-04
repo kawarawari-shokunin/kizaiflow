@@ -388,8 +388,14 @@ async function handleEquipmentScan(eq, container) {
     openSettings('event');
     return;
   }
+  const eventItem = await findEventItem(eq.id);
+  if (!eventItem) {
+    showResult('ng', '×', eq.name, 'このイベントの持ち出しリストにありません');
+    addRecent(eq.name, 'ng', 'リスト外');
+    return;
+  }
   await apiFetch(`/api/events/${G.eventId}/check`, 'PUT', {
-    // event_item_id はスキャン結果から特定する必要がある（未実装: TODO）
+    event_item_id: eventItem.id,
     checkpoint_id: G.cpId,
     checked: true,
     operator: G.operator,
@@ -398,6 +404,20 @@ async function handleEquipmentScan(eq, container) {
   addRecent(eq.name, 'ok', G.cpName);
   G.scanCount++;
   updateStatusBar();
+}
+
+// イベントの持ち出しリストから機材に対応する event_item を探す（イベントごとにキャッシュ、未ヒット時は再取得）
+async function findEventItem(equipmentId) {
+  const find = () => (G._eventItems?.items || []).find(i => i.item_type === 'equipment' && i.item_id === equipmentId);
+  if (G._eventItems?.eventId !== G.eventId) {
+    G._eventItems = { eventId: G.eventId, items: await apiFetch(`/api/events/${G.eventId}/items`) || [] };
+  }
+  let hit = find();
+  if (!hit) {
+    G._eventItems.items = await apiFetch(`/api/events/${G.eventId}/items`) || [];
+    hit = find();
+  }
+  return hit;
 }
 
 // ===== unpackダイアログ（Promise化） =====
