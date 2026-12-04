@@ -135,6 +135,32 @@ logsRouter.get('/search', async (c) => {
   });
 });
 
+// 貸出中の機材（状態が '貸出中'）。since は単発出納で最後に「出」した日時
+logsRouter.get('/simple/out', async (c) => {
+  const orgId = c.get('orgId') as string;
+  const db = c.env.DB;
+  const out = `SELECT id FROM equipment WHERE org_id = ? AND status = '貸出中' AND archived_at IS NULL`;
+  const [eqRes, logRes] = await db.batch([
+    db.prepare(`SELECT id, name, category FROM equipment WHERE org_id = ? AND status = '貸出中' AND archived_at IS NULL`).bind(orgId),
+    db.prepare(`SELECT eq_id, ts, operator FROM simple_log WHERE org_id = ? AND type = '出' AND archived = 0 AND eq_id IN (${out}) ORDER BY ts DESC`).bind(orgId, orgId),
+  ]);
+  const last = new Map<string, { ts: string; operator: string }>();
+  for (const r of logRes.results as any[]) if (!last.has(r.eq_id)) last.set(r.eq_id, { ts: r.ts, operator: r.operator || '' });
+
+  const jstDay = (t: number) => Math.floor((t + 9 * 3600000) / 86400000);
+  const today = jstDay(Date.now());
+  const rows = (eqRes.results as any[]).map(e => {
+    const l = last.get(e.id);
+    return {
+      eq_id: e.id, name: e.name, category: e.category || '',
+      since: l?.ts ?? null, operator: l?.operator ?? '',
+      days: l ? Math.max(0, today - jstDay(new Date(l.ts).getTime())) : null,
+    };
+  });
+  rows.sort((a, b) => (a.since === null ? 1 : 0) - (b.since === null ? 1 : 0) || (a.since || '').localeCompare(b.since || '') || a.eq_id.localeCompare(b.eq_id));
+  return c.json(rows);
+});
+
 logsRouter.get('/simple/search', async (c) => {
   const orgId = c.get('orgId') as string;
   const range = jstRange(c.req.query('from') || '', c.req.query('to') || '');

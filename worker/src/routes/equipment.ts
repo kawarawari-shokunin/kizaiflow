@@ -174,7 +174,7 @@ equipmentRouter.post('/import', async (c) => {
     }
     const t = Date.parse(str(r.created_at));
     const createdAt = Number.isNaN(t) ? null : new Date(t).toISOString();
-    const status = str(r.status) === '移動中' ? '移動中' : '在庫';
+    const status = ['移動中', '貸出中'].includes(str(r.status)) ? str(r.status) : '在庫';
     const vals = [
       str(r.barcode) || id, name, str(r.category), str(r.tags), str(r.model_no),
       home, cur, status, str(r.note), isTrue(r.inop) ? 1 : 0, parent,
